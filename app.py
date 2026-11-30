@@ -1973,8 +1973,8 @@ class MarketScoringEngine:
 
                 if overnight_sweep and now_uk_sq.hour == 20 and now_uk_sq.minute >= 50:
                     return {'type': 'EOD Sweep', 'score': 0, 'tranches': 0, 'discount': f"{pnl_sq:.2f}%", 'reason': 'OVERNIGHT SWEEP: Liquidating to 100% cash.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overnight Sweep', 'color': '#ff9900', 'action_main': 'SELL', 'action_sub': '(Overnight Sweep)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Overnight Sweep'}
-                if pnl_sq <= -0.45:
-                    return {'type': 'EMA Squeeze Hard Stop', 'score': 0, 'tranches': 0, 'discount': f"{pnl_sq:.2f}%", 'reason': f"HARD STOP (-0.45%) {pnl_sq_str}: Cut early reversal before squeeze.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Hard Stop (-0.45%)', 'color': '#ff5364', 'action_main': 'SELL', 'action_sub': '(-0.45% Stop)', 'action_color': '#ff5364', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#ff5364', 'health_text': f"-0.45% Stop {pnl_sq_str}"}
+                if pnl_sq <= -0.85:
+                    return {'type': 'EMA Squeeze Hard Stop', 'score': 0, 'tranches': 0, 'discount': f"{pnl_sq:.2f}%", 'reason': f"HARD STOP (-0.85%) {pnl_sq_str}: Cut early reversal before squeeze.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Hard Stop (-0.85%)', 'color': '#ff5364', 'action_main': 'SELL', 'action_sub': '(-0.85% Stop)', 'action_color': '#ff5364', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#ff5364', 'health_text': f"-0.85% Stop {pnl_sq_str}"}
                 if peak_pnl_sq >= 2.50:
                     sq_floor_pct = round(int(peak_pnl_sq * 2) / 2.0, 2)
                     sq_floor_px = avg_buy_price * (1.0 + (sq_floor_pct / 100.0))
@@ -2083,8 +2083,8 @@ class MarketScoringEngine:
 
                 if overnight_sweep and now_uk_ec.hour == 20 and now_uk_ec.minute >= 50:
                     return {'type': 'EOD Sweep', 'score': 0, 'tranches': 0, 'discount': f"{pnl_ec:.2f}%", 'reason': 'OVERNIGHT SWEEP: Liquidating to 100% cash.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overnight Sweep', 'color': '#ff9900', 'action_main': 'SELL', 'action_sub': '(Overnight Sweep)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Overnight Sweep'}
-                if pnl_ec <= -0.45:
-                    return {'type': 'EMA Cross Hard Stop', 'score': 0, 'tranches': 0, 'discount': f"{pnl_ec:.2f}%", 'reason': f"HARD STOP (-0.45%) {pnl_ec_str}: Cut whipsaw before 21-EMA lag bleed.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Hard Stop (-0.45%)', 'color': '#ff5364', 'action_main': 'SELL', 'action_sub': '(-0.45% Stop)', 'action_color': '#ff5364', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#ff5364', 'health_text': f"-0.45% Stop {pnl_ec_str}"}
+                if pnl_ec <= -0.85:
+                    return {'type': 'EMA Cross Hard Stop', 'score': 0, 'tranches': 0, 'discount': f"{pnl_ec:.2f}%", 'reason': f"HARD STOP (-0.85%) {pnl_ec_str}: Cut whipsaw before 21-EMA lag bleed.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Hard Stop (-0.85%)', 'color': '#ff5364', 'action_main': 'SELL', 'action_sub': '(-0.85% Stop)', 'action_color': '#ff5364', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#ff5364', 'health_text': f"-0.85% Stop {pnl_ec_str}"}
                 if peak_pnl_ec >= 2.50:
                     ec_floor_pct = round(int(peak_pnl_ec * 2) / 2.0, 2)
                     ec_floor_px = avg_buy_price * (1.0 + (ec_floor_pct / 100.0))
@@ -3020,7 +3020,10 @@ def process_auto_profile(prof_name, client_email=None):
         # DEFENSIVE CHOP SHIELDS & COOLDOWNS FOR ACTIVE FLEET (Exempt 1m bots & EMA Cross 9/21 from curfew/cooldown; keep 3-strike guard on EMA Cross 9/21)
         is_pulse_1m_prof = engine._is_1m_family(active_profile)
         is_ema_cross_prof = ('ema cross' in active_profile or 'ema squeeze' in active_profile)
+        is_micro_shelf_prof = any(x in active_profile for x in ['micro-shelf', 'micro shelf'])
         cur_mins = now_uk.hour * 60 + now_uk.minute
+        if is_ema_cross_prof and now_uk.weekday() < 5 and (14 * 60 + 30) <= cur_mins < (14 * 60 + 45):
+            is_curfew_active = True
         if not is_pulse_1m_prof and not is_ema_cross_prof and cur_mins >= (19 * 60 + 45):
             is_curfew_active = True
 
@@ -3028,8 +3031,19 @@ def process_auto_profile(prof_name, client_email=None):
         if not is_pulse_1m_prof and today_stops_cnt >= 3:
             is_curfew_active = True
 
-        # Post-Sell Cooldown: 60s (1 candle) for EMA Cross 9/21 & 1m bots; 15 mins (900s) for other 5m profiles
+        # Post-Sell Cooldown: 15 mins (900s) after 2 consecutive losses on Micro-Shelf 1M; 60s on other 1m / 9-21 bots; 900s on 5m profiles
         cd_duration = (180 if (len(hist) >= 2 and hist[0].get('action') == 'sell' and any(b.get('ticker') == hist[0].get('ticker') and b.get('action') == 'buy' and float(hist[0].get('price') or 0) < float(b.get('price') or 0) for b in hist[1:4])) else 60) if (is_ema_cross_prof or is_pulse_1m_prof) else 900
+        if is_micro_shelf_prof:
+            _ms_sells = [h for h in hist if h.get('action') == 'SELL' and h.get('date_str') == today_str and h.get('ticker') not in ['CALIBRATION', 'CAPITAL_INJECTION', 'ALPACASYNC']]
+            if len(_ms_sells) >= 2:
+                _ms_losses = 0
+                for _s_item in _ms_sells[:2]:
+                    _s_idx = hist.index(_s_item)
+                    _m_buy = next((b for b in hist[_s_idx+1:] if b.get('ticker') == _s_item.get('ticker') and b.get('action') == 'BUY'), None)
+                    if _m_buy and float(_s_item.get('price') or 0) < float(_m_buy.get('price') or 0):
+                        _ms_losses += 1
+                if _ms_losses >= 2:
+                    cd_duration = 900
         real_hist_for_cd = [h for h in hist if h.get('ticker') not in ['CALIBRATION', 'CAPITAL_INJECTION', 'ALPACASYNC']]
         if real_hist_for_cd and real_hist_for_cd[0].get('action') == 'SELL':
             if (time.time() - real_hist_for_cd[0].get('timestamp', 0)) < cd_duration:
@@ -4622,9 +4636,11 @@ def api_sync_alpaca_state():
         today_pnl = round(alpaca_equity - alpaca_last_equity, 2)
         today_pct = round((today_pnl / alpaca_last_equity) * 100.0, 2)
 
-        # Calibrate active profile's master_budget to Alpaca equity & clear stale ratchet/day locks
-        calibrated_budget = alpaca_equity if alpaca_equity > 0 else float(ud.get('master_budget') or 1000.0)
-        ud['master_budget'] = calibrated_budget
+        # Preserve active profile's allocated master_budget (do not overwrite with unallocated Alpaca cash)
+        calibrated_budget = float(ud.get('master_budget') or 700.0)
+        if calibrated_budget <= 0:
+            calibrated_budget = alpaca_equity if alpaca_equity > 0 else 700.0
+            ud['master_budget'] = calibrated_budget
         ud['daily_peak_pct'] = max(0.0, today_pct)
         ud['ratchet_locked'] = False
         ud['is_locked'] = False
@@ -4659,13 +4675,10 @@ def api_sync_alpaca_state():
                 ud = portfolio_store.user_data(prof_name)
                 cal_broker = portfolio_store.data.setdefault('broker', {})
 
-            calibrated_budget = alpaca_equity if alpaca_equity > 0 else float(ud.get('master_budget') or 1000.0)
-            ud['master_budget'] = calibrated_budget
-            cal_allocs = cal_broker.setdefault('allocations', {})
-            p_low_cal = prof_name.lower()
-            for ak, av in cal_allocs.items():
-                if isinstance(av, dict) and (ak == p_low_cal or ak in p_low_cal or p_low_cal in ak):
-                    av['budget'] = calibrated_budget
+            calibrated_budget = float(ud.get('master_budget') or 700.0)
+            if calibrated_budget <= 0:
+                calibrated_budget = alpaca_equity if alpaca_equity > 0 else 700.0
+                ud['master_budget'] = calibrated_budget
             ud['daily_peak_pct'] = max(0.0, today_pct)
             ud['ratchet_locked'] = False
             ud['is_locked'] = False
