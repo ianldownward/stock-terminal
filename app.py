@@ -2766,6 +2766,7 @@ def process_auto_profile(prof_name, client_email=None):
                 ud['daily_peak_pct'] = 0.0
                 ud['manual_locked_day'] = None
                 ud['ratchet_floor_override'] = None
+                ud['locked_floor_val'] = None
                 ud['ratchet_locked'] = False
                 ud['is_locked'] = False; ud['ratchet_disabled_day'] = None
 
@@ -5420,8 +5421,8 @@ def get_data():
             r_start_lb = 2.50
             r_step_lb = 0.50
             peak_pct_today = max(float(u_data.get('daily_peak_pct') or 0.0), day_pct)
-            stored_locked_floor = float(u_data.get('locked_floor_val') or 0.0)
-            computed_floor = round(int(peak_pct_today / r_step_lb) * r_step_lb, 2) if peak_pct_today >= r_start_lb else stored_locked_floor
+            stored_locked_floor = float(u_data.get('locked_floor_val') or 0.0) if peak_pct_today >= r_start_lb else 0.0
+            computed_floor = round(int(peak_pct_today / r_step_lb) * r_step_lb, 2) if peak_pct_today >= r_start_lb else 0.0
 
             has_override = (u_data.get('ratchet_floor_override') is not None)
             is_manually_locked = (u_data.get('manual_locked_day') == today_str)
