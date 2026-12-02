@@ -2502,14 +2502,10 @@ class MarketScoringEngine:
                 if rsi > 74:
                     return {'type': 'Intraday Momentum', 'score': 44, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Pulse RSI Gate: RSI ({rsi:.1f}) above 74 scalp ceiling.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI Overbought', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 74)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Scanning...'}
             else:
-                # Vector Hybrid: Disciplined 9-EMA Launch Specialist (up to 2.25% on 1H shelf breakouts)
-                max_extension = (0.90 if late_chop_window else 1.80) if is_3x_etf else 0.50
-                if is_3x_etf and breaks_1h_shelf and not late_chop_window:
-                    max_extension = 2.25
-
-            # If 1m chart is tightly hugging its 1m 9-EMA (<= 0.55%) during a valid 5m trend/breakout, allow entry up to 2.40% 5m extension
-            if is_3x_etf and not late_chop_window and ext_1m_pct <= 0.55 and ema_extension_pct <= 2.40:
-                max_extension = max(max_extension, 2.40)
+                # Vector Hybrid: Disciplined 9-EMA Pivot Specialist (blocks extended spike-tops like $52.45 while catching $52.14 pivots)
+                max_extension = (0.55 if late_chop_window else 0.85) if is_3x_etf else 0.40
+                if is_3x_etf and ext_1m_pct > 0.45:
+                    return {'type': 'Intraday Momentum', 'score': 45, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Vector 1m Anti-Chase: Price is +{ext_1m_pct:.2f}% above 1m 9-EMA (max +0.45%) — awaiting pullback.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overextended', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Anti-Chase)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': f"Overextended (+{ext_1m_pct:.2f}%)"}
 
             if ema_extension_pct > max_extension:
                 return {'type': 'Intraday Momentum', 'score': 45, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Anti-Chase Gate: Price is {ema_extension_pct:.2f}% above 9-EMA (max {max_extension:.2f}%). Awaiting pullback.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overextended', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting Pullback)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': f"Overextended (+{ema_extension_pct:.2f}%)"}
