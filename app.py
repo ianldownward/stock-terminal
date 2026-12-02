@@ -2006,49 +2006,41 @@ class MarketScoringEngine:
             closes_5m_sq = df_5m_sq['Close'].astype(float).copy()
             if current_price > 0:
                 closes_5m_sq.iloc[-1] = float(current_price)
-            e9_5m_sq = float(closes_5m_sq.ewm(span=9, adjust=False).mean().iloc[-1])
-            e21_5m_sq = float(closes_5m_sq.ewm(span=21, adjust=False).mean().iloc[-1])
-            if e9_5m_sq <= e21_5m_sq or e9_5m_sq <= float(closes_5m_sq.ewm(span=9, adjust=False).mean().iloc[-2]):
-                return {'type': 'EMA Squeeze 9/21', 'score': 18, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"5m Trend Blocked: {ticker} 5m 9-EMA (${e9_5m_sq:.2f}) below 21-EMA (${e21_5m_sq:.2f}).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m Trend Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(5m Trend < 21)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': '5m Trend Blocked'}
+            e9_5m_s_sq = closes_5m_sq.ewm(span=9, adjust=False).mean()
+            e9_5m_sq = float(e9_5m_s_sq.iloc[-1])
+            prev_e9_5m_sq = float(e9_5m_s_sq.iloc[-2]) if len(e9_5m_s_sq) >= 2 else e9_5m_sq
+            if e9_5m_sq < prev_e9_5m_sq * 0.9995:
+                return {'type': 'EMA Squeeze 9/21', 'score': 18, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"5m Momentum Falling: {ticker} 5m 9-EMA (${e9_5m_sq:.2f}) sloping down.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m Slope Down', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(5m Slope Down)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': '5m Slope Down'}
 
-            closed_sq = df_sq_1m.iloc[:-1]
-            e9_c_sq = closed_sq['Close'].astype(float).ewm(span=9, adjust=False).mean()
-            e21_c_sq = closed_sq['Close'].astype(float).ewm(span=21, adjust=False).mean()
-            e9_c1_sq, e21_c1_sq = float(e9_c_sq.iloc[-1]), float(e21_c_sq.iloc[-1])
-            e9_c2_sq, e21_c2_sq = float(e9_c_sq.iloc[-2]), float(e21_c_sq.iloc[-2])
-            e9_c4_sq, e21_c4_sq = float(e9_c_sq.iloc[-4]), float(e21_c_sq.iloc[-4])
-            c1_open_sq = float(closed_sq['Open'].iloc[-1])
-            c1_close_sq = float(closed_sq['Close'].iloc[-1])
+            e9_prev1_sq, e21_prev1_sq = float(e9_s_sq.iloc[-2]), float(e21_s_sq.iloc[-2])
+            e9_prev3_sq, e21_prev3_sq = float(e9_s_sq.iloc[-4]), float(e21_s_sq.iloc[-4])
+            live_open_sq = float(df_sq_1m['Open'].iloc[-1])
+            prev_close_sq = float(df_sq_1m['Close'].iloc[-2])
+            ext_above_21_sq = ((current_price - live_e21_sq) / live_e21_sq * 100.0) if live_e21_sq > 0 else 0.0
 
-            MIN_SQ_SEP_PCT = 0.04
-            closed_sep_sq = ((e9_c1_sq - e21_c1_sq) / e21_c1_sq * 100.0) if e21_c1_sq > 0 else 0.0
+            MIN_SQ_SEP_PCT = 0.005
             prev_sep_sq = min(
-                ((e9_c2_sq - e21_c2_sq) / e21_c2_sq * 100.0) if e21_c2_sq > 0 else 0.0,
-                ((e9_c4_sq - e21_c4_sq) / e21_c4_sq * 100.0) if e21_c4_sq > 0 else 0.0
+                ((e9_prev1_sq - e21_prev1_sq) / e21_prev1_sq * 100.0) if e21_prev1_sq > 0 else 0.0,
+                ((e9_prev3_sq - e21_prev3_sq) / e21_prev3_sq * 100.0) if e21_prev3_sq > 0 else 0.0
             )
+            live_bar_green_sq = (current_price > live_open_sq) and (current_price > prev_close_sq)
+
+            if ext_above_21_sq > 0.35:
+                return {'type': 'EMA Squeeze 9/21', 'score': 45, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"Anti-Chase Ceiling: Price is +{ext_above_21_sq:.2f}% above 21-EMA (max +0.35%) — spike missed.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Spike Anti-Chase', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(Anti-Chase)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Anti-Chase'}
 
             fresh_cross_sq = (
-                (closed_sep_sq >= MIN_SQ_SEP_PCT)
-                and (prev_sep_sq < MIN_SQ_SEP_PCT)
-                and (e9_c1_sq > e9_c2_sq)
-                and (c1_close_sq > c1_open_sq)
-                and (c1_close_sq > e9_c1_sq)
-                and (spread_pct_sq >= MIN_SQ_SEP_PCT)
-                and (live_e9_sq >= e9_c1_sq)
+                (spread_pct_sq >= MIN_SQ_SEP_PCT)
+                and (prev_sep_sq <= 0.02)
+                and (live_e9_sq > e9_prev1_sq)
+                and live_bar_green_sq
                 and (current_price > live_e9_sq)
             )
             if fresh_cross_sq:
-                buy_sc_sq = min(98, max(78, round(80 + spread_pct_sq * 25)))
-                return {'type': 'EMA Squeeze 9/21', 'score': buy_sc_sq, 'tranches': 1, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"FRESH 9>21 SQUEEZE ENTRY: Closed green 1m bar pierced 9-EMA (${e9_c1_sq:.2f}) +{closed_sep_sq:.2f}% above 21-EMA (${e21_c1_sq:.2f}).", 'is_smart': True, 'rec_buy': round(current_price * 0.995, 2), 'rec_sell': round(current_price * 1.02, 2), 'status': 'Fresh 9>21 Cross', 'color': '#0ecb81', 'action_main': 'BUY', 'action_sub': '(Fresh 9>21 Cross)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': 'Fresh 9>21 Cross'}
+                buy_sc_sq = min(98, max(80, round(82 + spread_pct_sq * 30)))
+                return {'type': 'EMA Squeeze 9/21', 'score': buy_sc_sq, 'tranches': 1, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"LIVE 9>21 SQUEEZE CROSS: 9-EMA (${live_e9_sq:.2f}) crossed above 21-EMA (${live_e21_sq:.2f}) on green 1m candle.", 'is_smart': True, 'rec_buy': round(current_price * 0.995, 2), 'rec_sell': round(current_price * 1.02, 2), 'status': 'Live 9>21 Cross', 'color': '#0ecb81', 'action_main': 'BUY', 'action_sub': '(Live 9>21 Cross)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': 'Live 9>21 Cross'}
 
-            if closed_sep_sq >= MIN_SQ_SEP_PCT and prev_sep_sq >= MIN_SQ_SEP_PCT:
+            if spread_pct_sq >= MIN_SQ_SEP_PCT and prev_sep_sq > 0.02:
                 return {'type': 'EMA Squeeze 9/21', 'score': 45, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"Trend In Progress: 1m 9-EMA (${live_e9_sq:.2f}) +{spread_pct_sq:.2f}% above 21-EMA (${live_e21_sq:.2f}) — awaiting fresh cross reset.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Awaiting Reset', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting Reset)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Awaiting Reset'}
-
-            if 0.0 <= spread_pct_sq < MIN_SQ_SEP_PCT or 0.0 <= closed_sep_sq < MIN_SQ_SEP_PCT:
-                return {'type': 'EMA Squeeze 9/21', 'score': 50, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"EMA Kiss Filter: 9-EMA (${live_e9_sq:.2f}) near 21-EMA (${live_e21_sq:.2f}) [{spread_pct_sq:+.2f}% < +0.08% min].", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'EMA Kiss Filtered', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(Kiss Filtered)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Kiss Filtered'}
-
-            if spread_pct_sq >= MIN_SQ_SEP_PCT:
-                return {'type': 'EMA Squeeze 9/21', 'score': 60, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"Confirming 1m Cross: Live 9-EMA (${live_e9_sq:.2f}) +{spread_pct_sq:.2f}% > 21-EMA (${live_e21_sq:.2f}) — awaiting closed green 1m bar.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Confirming Cross', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Confirm)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'Confirming Cross'}
 
             wait_sc_sq = max(5, min(55, round(55 + spread_pct_sq * 40)))
             return {'type': 'EMA Squeeze 9/21', 'score': wait_sc_sq, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"5m Uptrend Active: Awaiting fresh 1m 9-EMA (${live_e9_sq:.2f}) cross above 21-EMA (${live_e21_sq:.2f}) [Gap: {spread_pct_sq:+.2f}%].", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Awaiting 9>21 Cross', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(9<21 EMA)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
@@ -2108,51 +2100,43 @@ class MarketScoringEngine:
             closes_5m_ec = df_5m_ec['Close'].astype(float).copy()
             if current_price > 0:
                 closes_5m_ec.iloc[-1] = float(current_price)
-            e9_5m = float(closes_5m_ec.ewm(span=9, adjust=False).mean().iloc[-1])
-            e21_5m = float(closes_5m_ec.ewm(span=21, adjust=False).mean().iloc[-1])
-            if e9_5m <= e21_5m or e9_5m <= float(closes_5m_ec.ewm(span=9, adjust=False).mean().iloc[-2]):
-                return {'type': 'EMA Cross 9/21', 'score': 18, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"5m Trend Blocked: {ticker} 5m 9-EMA (${e9_5m:.2f}) below 21-EMA (${e21_5m:.2f}) — skipping counter-trend bounce.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m Trend Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(5m Trend < 21)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': '5m Trend Blocked'}
+            e9_5m_s_ec = closes_5m_ec.ewm(span=9, adjust=False).mean()
+            e9_5m = float(e9_5m_s_ec.iloc[-1])
+            prev_e9_5m = float(e9_5m_s_ec.iloc[-2]) if len(e9_5m_s_ec) >= 2 else e9_5m
+            if e9_5m < prev_e9_5m * 0.9995:
+                return {'type': 'EMA Cross 9/21', 'score': 18, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"5m Momentum Falling: {ticker} 5m 9-EMA (${e9_5m:.2f}) sloping down.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m Slope Down', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(5m Slope Down)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': '5m Slope Down'}
 
-            # 2. Fresh Closed-Bar 1m Crossover Check with Anti-Kiss Separation Buffer (>= +0.04%):
-            # Rejects tangent "kisses" where 9-EMA barely touches 21-EMA without piercing cleanly above
-            closed_ec = df_ec_1m.iloc[:-1]
-            e9_closed = closed_ec['Close'].astype(float).ewm(span=9, adjust=False).mean()
-            e21_closed = closed_ec['Close'].astype(float).ewm(span=21, adjust=False).mean()
-            e9_c1, e21_c1 = float(e9_closed.iloc[-1]), float(e21_closed.iloc[-1])
-            e9_c2, e21_c2 = float(e9_closed.iloc[-2]), float(e21_closed.iloc[-2])
-            e9_c4, e21_c4 = float(e9_closed.iloc[-4]), float(e21_closed.iloc[-4])
-            c1_open = float(closed_ec['Open'].iloc[-1])
-            c1_close = float(closed_ec['Close'].iloc[-1])
+            e9_s_ec = closes_ec.ewm(span=9, adjust=False).mean()
+            e21_s_ec = closes_ec.ewm(span=21, adjust=False).mean()
+            e9_prev1_ec, e21_prev1_ec = float(e9_s_ec.iloc[-2]), float(e21_s_ec.iloc[-2])
+            e9_prev3_ec, e21_prev3_ec = float(e9_s_ec.iloc[-4]), float(e21_s_ec.iloc[-4])
+            live_open_ec = float(df_ec_1m['Open'].iloc[-1])
+            prev_close_ec = float(df_ec_1m['Close'].iloc[-2])
+            ext_above_21_ec = ((current_price - live_e21) / live_e21 * 100.0) if live_e21 > 0 else 0.0
 
-            MIN_CROSS_SEP_PCT = 0.04  # Requires >= +0.04% clean piercing separation above 21-EMA (blocks tangent kisses)
-            closed_sep_pct = ((e9_c1 - e21_c1) / e21_c1 * 100.0) if e21_c1 > 0 else 0.0
+            MIN_CROSS_SEP_PCT = 0.005
             prev_sep_pct = min(
-                ((e9_c2 - e21_c2) / e21_c2 * 100.0) if e21_c2 > 0 else 0.0,
-                ((e9_c4 - e21_c4) / e21_c4 * 100.0) if e21_c4 > 0 else 0.0
+                ((e9_prev1_ec - e21_prev1_ec) / e21_prev1_ec * 100.0) if e21_prev1_ec > 0 else 0.0,
+                ((e9_prev3_ec - e21_prev3_ec) / e21_prev3_ec * 100.0) if e21_prev3_ec > 0 else 0.0
             )
+            live_bar_green_ec = (current_price > live_open_ec) and (current_price > prev_close_ec)
+
+            if ext_above_21_ec > 0.35:
+                return {'type': 'EMA Cross 9/21', 'score': 45, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"Anti-Chase Ceiling: Price is +{ext_above_21_ec:.2f}% above 21-EMA (max +0.35%) — spike missed.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Spike Anti-Chase', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(Anti-Chase)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Anti-Chase'}
 
             fresh_cross_1m = (
-                (closed_sep_pct >= MIN_CROSS_SEP_PCT)
-                and (prev_sep_pct < MIN_CROSS_SEP_PCT)
-                and (e9_c1 > e9_c2)
-                and (c1_close > c1_open)
-                and (c1_close > e9_c1)
-                and (spread_pct >= MIN_CROSS_SEP_PCT)
-                and (live_e9 >= e9_c1)
+                (spread_pct >= MIN_CROSS_SEP_PCT)
+                and (prev_sep_pct <= 0.02)
+                and (live_e9 > e9_prev1_ec)
+                and live_bar_green_ec
                 and (current_price > live_e9)
             )
             if fresh_cross_1m:
-                buy_sc_ec = min(98, max(78, round(80 + spread_pct * 25)))
-                return {'type': 'EMA Cross 9/21', 'score': buy_sc_ec, 'tranches': 1, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"FRESH 1M CROSS + 5M UPTREND: Closed green 1m bar pierced 9-EMA (${e9_c1:.2f}) +{closed_sep_pct:.2f}% above 21-EMA (${e21_c1:.2f}).", 'is_smart': True, 'rec_buy': round(current_price * 0.995, 2), 'rec_sell': round(current_price * 1.02, 2), 'status': 'Fresh 9>21 Cross', 'color': '#0ecb81', 'action_main': 'BUY', 'action_sub': '(Fresh 9>21 Cross)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': 'Fresh 9>21 Cross'}
+                buy_sc_ec = min(98, max(80, round(82 + spread_pct * 30)))
+                return {'type': 'EMA Cross 9/21', 'score': buy_sc_ec, 'tranches': 1, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"LIVE 1M CROSS + 5M SLOPE UP: 9-EMA (${live_e9:.2f}) crossed above 21-EMA (${live_e21:.2f}) on green 1m candle.", 'is_smart': True, 'rec_buy': round(current_price * 0.995, 2), 'rec_sell': round(current_price * 1.02, 2), 'status': 'Live 9>21 Cross', 'color': '#0ecb81', 'action_main': 'BUY', 'action_sub': '(Live 9>21 Cross)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': 'Live 9>21 Cross'}
 
-            if closed_sep_pct >= MIN_CROSS_SEP_PCT and prev_sep_pct >= MIN_CROSS_SEP_PCT:
+            if spread_pct >= MIN_CROSS_SEP_PCT and prev_sep_pct > 0.02:
                 return {'type': 'EMA Cross 9/21', 'score': 45, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"Trend In Progress: 1m 9-EMA (${live_e9:.2f}) already +{spread_pct:.2f}% above 21-EMA (${live_e21:.2f}) — awaiting fresh cross reset.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Awaiting Reset', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting Reset)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Awaiting Reset'}
-
-            if 0.0 <= spread_pct < MIN_CROSS_SEP_PCT or 0.0 <= closed_sep_pct < MIN_CROSS_SEP_PCT:
-                return {'type': 'EMA Cross 9/21', 'score': 50, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"EMA Kiss Filter: 9-EMA (${live_e9:.2f}) touching 21-EMA (${live_e21:.2f}) [{spread_pct:+.2f}% < +0.04% min] — ignoring tangent kiss.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'EMA Kiss Filtered', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(Kiss Filtered)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Kiss Filtered'}
-
-            if spread_pct >= MIN_CROSS_SEP_PCT:
-                return {'type': 'EMA Cross 9/21', 'score': 60, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"Confirming 1m Cross: Live 9-EMA (${live_e9:.2f}) +{spread_pct:.2f}% > 21-EMA (${live_e21:.2f}) — awaiting closed green 1m bar above 9-EMA.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Confirming Cross', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Confirm)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'Confirming Cross'}
 
             wait_sc_ec = max(5, min(55, round(55 + spread_pct * 40)))
             return {'type': 'EMA Cross 9/21', 'score': wait_sc_ec, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"5m Uptrend Active: Awaiting fresh 1m 9-EMA (${live_e9:.2f}) cross above 21-EMA (${live_e21:.2f}) [Gap: {spread_pct:+.2f}%].", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Awaiting 9>21 Cross', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(9<21 EMA)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
@@ -2478,10 +2462,18 @@ class MarketScoringEngine:
                         ext_1m_pct = ((current_price - e9_1m_last) / e9_1m_last) * 100.0
                     prev_1m_close = float(df_1m_ent['Close'].iloc[-2])
                     prev_1m_open = float(df_1m_ent['Open'].iloc[-2])
+                    live_1m_open = float(df_1m_ent['Open'].iloc[-1])
                     closed_1m_green = (prev_1m_close > prev_1m_open) and (current_price >= prev_1m_open)
                     ema_1m_up = (prev_1m_close > float(e9_1m_ent.iloc[-2])) and (float(e9_1m_ent.iloc[-2]) >= float(e9_1m_ent.iloc[-3]))
-                    if not (closed_1m_green and ema_1m_up):
-                        return {'type': 'Intraday Momentum', 'score': 48, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': '1m Confirm Filter: Awaiting closed green 1m candle & rising 1m 9-EMA.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '1m Confirm Wait', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Confirm)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
+                    live_1m_launch = (
+                        any(x in prof for x in ['velocity', 'pulse'])
+                        and (current_price > live_1m_open)
+                        and (current_price > prev_1m_close)
+                        and (current_price > e9_1m_last)
+                        and (e9_1m_last >= float(e9_1m_ent.iloc[-2]))
+                    )
+                    if not ((closed_1m_green and ema_1m_up) or live_1m_launch):
+                        return {'type': 'Intraday Momentum', 'score': 48, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': '1m Confirm Filter: Awaiting green 1m candle & rising 1m 9-EMA.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '1m Confirm Wait', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Confirm)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
 
             vol_20ma = df_5m['Volume'].tail(20).median() if len(df_5m) >= 20 else 1.0
             secs_in_bar = max(90, (now_uk.minute % 5) * 60 + now_uk.second)
@@ -2503,10 +2495,12 @@ class MarketScoringEngine:
                 if vol_ratio < 0.85 and not breaks_1h_shelf:
                     return {'type': 'Intraday Momentum', 'score': 46, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Apex Volume Gate: Current bar volume ({vol_ratio:.1f}x) below 1.05x breakout requirement.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Low Volume', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting 1.05x Vol)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
             elif any(x in prof for x in ['velocity', 'pulse']):
-                # Velocity Pulse: Crisp RSI 50-76 Momentum Scalper (+0.95% quick take-profit)
-                max_extension = (0.80 if late_chop_window else 1.50) if is_3x_etf else 0.40
-                if rsi > 76:
-                    return {'type': 'Intraday Momentum', 'score': 44, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Pulse RSI Gate: RSI ({rsi:.1f}) above 76 scalp ceiling.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI Overbought', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 76)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Scanning...'}
+                # Velocity Pulse: Crisp RSI 50-74 Early Breakout Scalper (+0.95% quick take-profit, strict anti-chase)
+                max_extension = (0.40 if late_chop_window else 0.55) if is_3x_etf else 0.30
+                if is_3x_etf and ext_1m_pct > 0.35:
+                    return {'type': 'Intraday Momentum', 'score': 45, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Pulse 1m Anti-Chase: Price is +{ext_1m_pct:.2f}% above 1m 9-EMA (max +0.35%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overextended', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Anti-Chase)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': f"Overextended (+{ext_1m_pct:.2f}%)"}
+                if rsi > 74:
+                    return {'type': 'Intraday Momentum', 'score': 44, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Pulse RSI Gate: RSI ({rsi:.1f}) above 74 scalp ceiling.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI Overbought', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 74)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Scanning...'}
             else:
                 # Vector Hybrid: Disciplined 9-EMA Launch Specialist (up to 2.25% on 1H shelf breakouts)
                 max_extension = (0.90 if late_chop_window else 1.80) if is_3x_etf else 0.50
