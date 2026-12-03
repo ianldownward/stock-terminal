@@ -1811,9 +1811,9 @@ class MarketScoringEngine:
             & ((idx_lon_1m.hour > 14) | ((idx_lon_1m.hour == 14) & (idx_lon_1m.minute >= 30)))
         ]
 
-        # Need at least 2 completed regular-session 1m candles (14:30 & 14:31 -> ready at 14:32:00)
-        if now_uk.weekday() < 5 and now_uk.hour == 14 and 30 <= now_uk.minute < 32:
-            return {'type': 'Opening Window', 'score': 30, 'tranches': 0, 'discount': f"{pct_change_1d:.2f}%", 'reason': '2-Bar Seeding (14:30–14:32 UK): Building first 2 regular-session 1m candles.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '2-Bar Seeding', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(2-Bar Seeding)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': '2-Bar Seeding'}
+        # Opening Bell Shield (14:30–14:50 UK): Block 1m scalpers during the chaotic first 20 minutes while 9/21 EMAs establish real session structure
+        if now_uk.weekday() < 5 and now_uk.hour == 14 and 30 <= now_uk.minute < 50:
+            return {'type': 'Opening Shield', 'score': 25, 'tranches': 0, 'discount': f"{pct_change_1d:.2f}%", 'reason': 'Opening Shield (14:30–14:50 UK): Letting opening bell volatility settle before 1m entries.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Opening Shield', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(Opening Shield)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'Opening Shield'}
 
         # Early 3rd-bar catch at 14:32:xx: handles both len==2 (before 14:32 row emits) and len==3 (forming 14:32 bar)
         if len(today_reg_1m) in [2, 3] and now_uk.weekday() < 5 and ((now_uk.hour == 14 and now_uk.minute >= 32) or now_uk.hour >= 15):
@@ -1864,13 +1864,14 @@ class MarketScoringEngine:
                     return {'type': 'Micro-Shelf 1M', 'score': 48, 'tranches': 0, 'discount': f"{pct_change_1d:.2f}%", 'reason': f'1m Micro-Shelf Coiling: Tight {box_pct:.2f}% 4-bar box (${shelf_lo:.2f}–${shelf_hi:.2f}), awaiting breakout above ${shelf_hi:.2f}.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Coiling Box', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(Coiling Box)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'Coiling Box'}
             return {'type': 'Micro-Shelf 1M', 'score': 12, 'tranches': 0, 'discount': f"{pct_change_1d:.2f}%", 'reason': 'Scanning 1m candles for tight 4-bar consolidation box breakout.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'No Setup', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting Shelf)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
 
-        # VARIANT C: EMA-9 SNAP 1M (1m 9>21 EMA uptrend -> real >=0.15% red pullback near 9-EMA -> strong >=0.15% green snap bar)
+        # VARIANT C: EMA-9 SNAP 1M (requires >=12 session bars + 1m 9>21 EMA uptrend + anti-chase cap <= +0.40% above 21-EMA)
         if variant == 'ema9':
-            if len(closed_src) >= 6:
+            if len(closed_src) >= 12:
                 e9_s = closed_src['Close'].ewm(span=9, adjust=False).mean()
                 e21_s = closed_src['Close'].ewm(span=21, adjust=False).mean()
                 e9_now, e9_prev = float(e9_s.iloc[-1]), float(e9_s.iloc[-2])
                 e21_now = float(e21_s.iloc[-1])
+                ext_21_ema9 = ((current_price - e21_now) / e21_now * 100.0) if e21_now > 0 else 0.0
                 dip_bar = closed_src.iloc[-2]
                 snap_bar = closed_src.iloc[-1]
                 dip_o, dip_c, dip_l = float(dip_bar['Open']), float(dip_bar['Close']), float(dip_bar['Low'])
@@ -1879,9 +1880,9 @@ class MarketScoringEngine:
                 snp_body_pct = ((snp_c - snp_o) / snp_o * 100.0) if snp_o > 0 else 0.0
                 snp_range = max(0.0001, snp_h - snp_l)
                 snp_close_pos = (snp_c - snp_l) / snp_range
-                trend_up = (e9_now > e21_now) and (e9_now > e9_prev * 1.0002)
-                dipped_9 = (dip_c < dip_o) and (dip_body_pct >= 0.10) and (dip_l <= e9_prev * 1.0025) and (dip_c > e21_now)
-                snapped_9 = (float(src_1m['Close'].iloc[-1]) >= float(src_1m['Open'].iloc[-1])) and (snp_c > snp_o) and (snp_body_pct >= 0.12) and (snp_close_pos >= 0.60) and (snp_c > e9_now) and (snp_c >= dip_o) and (current_price >= snp_c * 0.9990)
+                trend_up = (e9_now > e21_now * 1.0004) and (e9_now > e9_prev * 1.0003) and (ext_21_ema9 <= 0.40)
+                dipped_9 = (dip_c < dip_o) and (dip_body_pct >= 0.12) and (dip_l <= e9_prev * 1.0015) and (dip_c > e21_now)
+                snapped_9 = (float(src_1m['Close'].iloc[-1]) > float(src_1m['Open'].iloc[-1])) and (snp_c > snp_o) and (snp_body_pct >= 0.14) and (snp_close_pos >= 0.65) and (snp_c > e9_now) and (snp_c >= dip_o) and (current_price >= snp_c * 0.9995)
                 if trend_up and dipped_9 and snapped_9:
                     snap_pct = ((snp_c - snp_o) / snp_o * 100.0) if snp_o > 0 else 0.0
                     buy_score = min(98, max(76, round(80 + snap_pct * 22)))
@@ -2741,7 +2742,7 @@ def process_auto_profile(prof_name, client_email=None):
         # Maximum allowable daily drawdown (-2.0% for EMA Cross 9/21; -5.0% for 1m bots; -2.5% for other 5m bots)
         is_p1m_risk = engine._is_1m_family(active_profile)
         is_ema_cross_risk = ('ema cross' in active_profile or 'ema squeeze' in active_profile)
-        CIRCUIT_BREAKER_PCT = -2.00 if is_ema_cross_risk else (-5.00 if is_p1m_risk else -2.50)
+        CIRCUIT_BREAKER_PCT = -1.25 if is_ema_cross_risk else (-1.80 if is_p1m_risk else -2.50)
         circuit_breaker_tripped = (daily_pnl_pct <= CIRCUIT_BREAKER_PCT)
 
         # TOTAL DAILY ACCOUNT STEP-RATCHET (+2.50% start & +0.50% steps across all strategies)
@@ -3013,7 +3014,7 @@ def process_auto_profile(prof_name, client_email=None):
         is_ema_cross_prof = ('ema cross' in active_profile or 'ema squeeze' in active_profile)
         is_micro_shelf_prof = any(x in active_profile for x in ['micro-shelf', 'micro shelf'])
         cur_mins = now_uk.hour * 60 + now_uk.minute
-        if is_ema_cross_prof and now_uk.weekday() < 5 and (14 * 60 + 30) <= cur_mins < (14 * 60 + 45):
+        if (is_ema_cross_prof or is_pulse_1m_prof) and now_uk.weekday() < 5 and (14 * 60 + 30) <= cur_mins < (14 * 60 + 50):
             is_curfew_active = True
         if not is_pulse_1m_prof and not is_ema_cross_prof and cur_mins >= (19 * 60 + 45):
             is_curfew_active = True
