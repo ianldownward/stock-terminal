@@ -711,6 +711,13 @@ class PortfolioManager:
                 self.data['active_user'] = 'Vector Hybrid'
                 needs_save = True
 
+            if 'Vector Velocity' not in self.data['users']:
+                vv_state = self.default_user_state('Vector Velocity')
+                vv_state['master_budget'] = 700.0
+                vv_state['method'] = 'Vector Velocity'
+                self.data['users']['Vector Velocity'] = vv_state
+                needs_save = True
+
             if self.data.get('active_user') not in self.data['users']:
                 self.data['active_user'] = list(self.data['users'].keys())[0] if self.data['users'] else 'Vector Hybrid'
                 needs_save = True
@@ -2176,7 +2183,7 @@ class MarketScoringEngine:
         # DYNAMIC ASSET-SPECIFIC TRAILING STOPS & HARD STOPS
         peak_gain_pct = ((highest_price - avg_buy_price) / avg_buy_price * 100.0) if avg_buy_price > 0 and highest_price > 0 else 0.0
 
-        # Strategy-Calibrated 3x ETF Trailing Stops (1.15% on Vector Hybrid prevents 0.25% index wiggle stop-outs)
+        # Strategy-Calibrated 3x ETF Trailing Stops (1.15% on Vector Hybrid & Vector Velocity prevents 0.25% index wiggle stop-outs)
         if 'vector' in prof:
             trail_pct, hard_pct = 1.15, -1.15
         elif 'apex' in prof:
@@ -2206,8 +2213,16 @@ class MarketScoringEngine:
                 if current_price <= s2_floor:
                     return {'type': 'Intraday Momentum', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f"S2 VELOCITY FLOOR HIT (+{pnl_pct:.2f}%). Protected +1.00% gain (Peak +{peak_pnl_pct:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Velocity Floor Lock', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(Lock +1.00%)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': f"Velocity Lock (+{pnl_pct:.2f}%)"}
 
+            # VECTOR VELOCITY SCALP-TO-RUNNER LOCK: +0.20% floor at +0.50% peak; +0.50% floor at +1.00% peak (uncapped upside)
+            if 'vector velocity' in prof and peak_pnl_pct >= 0.50:
+                vv_mult = 1.0050 if peak_pnl_pct >= 1.00 else 1.0020
+                vv_lbl = '+0.50%' if peak_pnl_pct >= 1.00 else '+0.20%'
+                vv_floor_px = avg_buy_price * vv_mult
+                if current_price <= vv_floor_px:
+                    return {'type': 'Intraday Momentum', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f"VECTOR VELOCITY LOCK HIT (+{pnl_pct:.2f}%). Protected {vv_lbl} floor (Peak +{peak_pnl_pct:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Scalp-Runner Lock', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': f'(Lock {vv_lbl})', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': f"Locked {vv_lbl} (+{pnl_pct:.2f}%)"}
+
             # 3X-CALIBRATED TWO-STAGE BREAKEVEN LOCK: +0.18% floor once +0.55% peak hit; +0.45% floor once +1.10% peak hit
-            if any(x in prof for x in ['vector', 'apex', 'velocity', 'pulse', 'tqm', 'tq']) and peak_pnl_pct >= 0.55:
+            if ('vector velocity' not in prof) and any(x in prof for x in ['vector', 'apex', 'velocity', 'pulse', 'tqm', 'tq']) and peak_pnl_pct >= 0.55:
                 be_mult = 1.0045 if peak_pnl_pct >= 1.10 else 1.0018
                 be_lbl = '+0.45%' if peak_pnl_pct >= 1.10 else '+0.18%'
                 breakeven_price = avg_buy_price * be_mult
@@ -2319,8 +2334,8 @@ class MarketScoringEngine:
                 return {'type': 'EOD Sweep', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': "OVERNIGHT SWEEP: Liquidating to 100% cash to eliminate overnight gap risk.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overnight Sweep', 'color': '#ff9900', 'action_main': 'SELL', 'action_sub': '(Overnight Sweep)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Overnight Sweep'}
             return {'type': 'EOD Sweep', 'score': 0, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': "OVERNIGHT SWEEP: Blocking new entries before close.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'EOD Block Active', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(EOD Blocked)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'EOD Blocked'}
 
-        # OVERRIDE: QUICK 0.95% TARGET FOR VELOCITY PULSE SCALPER
-        if any(x in prof for x in ['velocity', 'pulse', 'test u', 'test s']) and 'test s2' not in prof and is_3x_etf and avg_buy_price > 0:
+        # OVERRIDE: QUICK 0.95% TARGET FOR VELOCITY PULSE SCALPER (Exempt Vector Velocity so runners stay uncapped)
+        if ('vector velocity' not in prof) and any(x in prof for x in ['velocity', 'pulse', 'test u', 'test s']) and 'test s2' not in prof and is_3x_etf and avg_buy_price > 0:
             pnl_pct = ((current_price - avg_buy_price) / avg_buy_price) * 100.0
             if pnl_pct >= 0.95:
                 return {'type': 'Rotator Target', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': 'Quick 0.95% Scalp Target Hit on 3x ETF.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Take Profit', 'color': '#ffd400', 'action_main': 'SELL', 'action_sub': '(Target Hit)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': 100, 'health_color': '#ffd400', 'health_text': 'Target Hit (Selling)'}
@@ -2444,7 +2459,7 @@ class MarketScoringEngine:
 
         if 'apex' in prof:
             has_ema_trend = post_open_ready and (ema9 > ema21) and ema_rising and (current_price > ema9) and bar_is_green and (breaks_30m_shelf or breaks_1h_shelf)
-        elif any(x in prof for x in ['velocity', 'pulse']):
+        elif ('vector velocity' not in prof) and any(x in prof for x in ['velocity', 'pulse']):
             has_ema_trend = post_open_ready and (ema9 > ema21) and (ema9 >= prev_ema9) and (current_price > ema9) and bar_is_green and (dist_from_ema9_pct <= 0.45)
         else:
             has_ema_trend = post_open_ready and (ema9 > ema21) and ema_rising and (current_price > ema9) and bar_is_green and (intraday_pct >= -1.50)
@@ -2495,6 +2510,13 @@ class MarketScoringEngine:
                 max_extension = (1.35 if late_chop_window else 2.10) if is_3x_etf else 0.45
                 if vol_ratio < 0.85 and not breaks_1h_shelf:
                     return {'type': 'Intraday Momentum', 'score': 46, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Apex Volume Gate: Current bar volume ({vol_ratio:.1f}x) below 1.05x breakout requirement.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Low Volume', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting 1.05x Vol)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
+            elif 'vector velocity' in prof:
+                # Vector Velocity: Vector Trend Launch + Velocity +0.35% 1m Anti-Chase Guard (uncapped runner upside)
+                max_extension = (0.50 if late_chop_window else 0.75) if is_3x_etf else 0.35
+                if is_3x_etf and ext_1m_pct > 0.35:
+                    return {'type': 'Intraday Momentum', 'score': 45, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Vector Velocity 1m Anti-Chase: Price is +{ext_1m_pct:.2f}% above 1m 9-EMA (max +0.35%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overextended', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Anti-Chase)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': f"Overextended (+{ext_1m_pct:.2f}%)"}
+                if rsi > 76:
+                    return {'type': 'Intraday Momentum', 'score': 44, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Vector Velocity RSI Gate: RSI ({rsi:.1f}) above 76 ceiling.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI Overbought', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 76)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Scanning...'}
             elif any(x in prof for x in ['velocity', 'pulse']):
                 # Velocity Pulse: Crisp RSI 50-74 Early Breakout Scalper (+0.95% quick take-profit, strict anti-chase)
                 max_extension = (0.40 if late_chop_window else 0.55) if is_3x_etf else 0.30
@@ -3219,6 +3241,7 @@ def match_bot_from_order_id(client_order_id, profiles):
     if 'micro_shelf' in coid_clean or 'microshelf' in coid_clean: return 'Micro-Shelf 1M'
     if 'ema9_snap' in coid_clean or 'ema_9_snap' in coid_clean: return 'EMA-9 Snap 1M'
     if '1m_reversal' in coid_clean or 'pulse_1m' in coid_clean: return 'Pulse 1M Reversal'
+    if 'vector_velocity' in coid_clean or 'vectorvelocity' in coid_clean: return 'Vector Velocity'
     if 'vector' in coid_clean: return 'Vector Hybrid'
     if 'apex' in coid_clean: return 'Apex Precision'
     if 'velocity' in coid_clean or 'pulse' in coid_clean: return 'Velocity Pulse'
@@ -4299,7 +4322,7 @@ def add_user_v2():
         c_store = portfolio_store.get_client_store(client_name)
         users = c_store.setdefault('users', {})
         for existing_name in users.keys():
-            if norm(existing_name) == norm_target or norm_target in norm(existing_name):
+            if norm(existing_name) == norm_target:
                 return jsonify({'status': 'error', 'message': dup_err}), 400
 
         state = portfolio_store.default_user_state(method)
