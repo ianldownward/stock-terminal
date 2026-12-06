@@ -1787,10 +1787,13 @@ class MarketScoringEngine:
             if pnl_pct <= -0.60:
                 return {'type': '1m Fast Bail', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f'FAST HARD STOP {pnl_str}: Bailed intrabar at -0.60% limit.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '1m Fast Stop', 'color': '#ff5364', 'action_main': 'SELL', 'action_sub': '(1m Fast Stop)', 'action_color': '#ff5364', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff5364', 'health_text': f'1m Fast Stop {pnl_str}'}
 
-            # 2. Intrabar Peak Profit Lock & 0.30% Trailing Choke (lets winners ride multi-minute waves)
-            if peak_pnl_pct >= 0.85:
-                if drop_from_peak_pct >= 0.30 or pnl_pct <= 0.50:
-                    return {'type': '1m Profit Lock', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f'1M PEAK CHOKE {pnl_str}: Banked wave (Peak +{peak_pnl_pct:.2f}%, Trail 0.30%).', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '1m Peak Banked', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(1m Peak Banked)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f'1m Peak Banked {pnl_str}'}
+            # 2. Two-stage Intrabar Wave Lock: Give +0.85%..+1.35% waves 0.48% breathing room (+0.55% floor); choke to 0.32% above +1.35%
+            if peak_pnl_pct >= 1.35:
+                if drop_from_peak_pct >= 0.32 or pnl_pct <= 0.95:
+                    return {'type': '1m Profit Lock', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f'1M RUNNER CHOKE {pnl_str}: Banked surge (Peak +{peak_pnl_pct:.2f}%, Trail 0.32%).', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '1m Peak Banked', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(1m Peak Banked)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f'1m Peak Banked {pnl_str}'}
+            elif peak_pnl_pct >= 0.85:
+                if drop_from_peak_pct >= 0.48 or pnl_pct <= 0.55:
+                    return {'type': '1m Profit Lock', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f'1M WAVE FLOOR {pnl_str}: Protected +0.55% floor (Peak +{peak_pnl_pct:.2f}%, Trail 0.48%).', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '1m Peak Banked', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(1m Peak Banked)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f'1m Peak Banked {pnl_str}'}
             elif peak_pnl_pct >= 0.45:
                 if pnl_pct <= 0.15:
                     return {'type': '1m Profit Lock', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f'1M BREAKEVEN LOCK {pnl_str}: Protected +0.15% floor after +{peak_pnl_pct:.2f}% peak.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '1m BE Lock', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(1m BE Lock)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type, 'health_pct': 90, 'health_color': '#0ecb81', 'health_text': f'1m BE Lock {pnl_str}'}
@@ -1847,9 +1850,19 @@ class MarketScoringEngine:
         src_1m = today_reg_1m if len(today_reg_1m) >= 4 else df_1m
         closed_src = src_1m.iloc[:-1]
 
-        # VARIANT B: MICRO-SHELF 1M (4-bar tight <=0.85% 1m box in 9>21 EMA uptrend -> green breakout bar)
+        # VARIANT B: MICRO-SHELF 1M (Long-only unless Regime <=30 + 5m 9>21 EMA trend + >=1.25x breakout volume + anti-chase)
         if variant == 'shelf':
-            if len(closed_src) >= 6:
+            reg_sc_sh = regime.get('score', 50) if isinstance(regime, dict) else 50
+            if is_inverse and reg_sc_sh > 30:
+                return {'type': 'Micro-Shelf 1M', 'score': 15, 'tranches': 0, 'discount': f"{pct_change_1d:.2f}%", 'reason': f'SQQQ Blocked on Micro-Shelf: Regime ({reg_sc_sh}/100) above 30 deep-bear threshold.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Blocked)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
+            df_5m_sh = fetch_yf_data(ticker, "5d", "5m")
+            if df_5m_sh is not None and not df_5m_sh.empty and len(df_5m_sh) >= 21:
+                c5_sh = df_5m_sh['Close'].astype(float)
+                e9_5m_sh = float(c5_sh.ewm(span=9, adjust=False).mean().iloc[-1])
+                e21_5m_sh = float(c5_sh.ewm(span=21, adjust=False).mean().iloc[-1])
+                if e9_5m_sh <= e21_5m_sh:
+                    return {'type': 'Micro-Shelf 1M', 'score': 16, 'tranches': 0, 'discount': f"{pct_change_1d:.2f}%", 'reason': f'5m Trend Blocked: {ticker} 5m 9-EMA (${e9_5m_sh:.2f}) <= 21-EMA (${e21_5m_sh:.2f}).', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m Trend Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(5m Trend < 21)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': '5m Trend Blocked'}
+            if len(closed_src) >= 10:
                 e9_sh = closed_src['Close'].ewm(span=9, adjust=False).mean()
                 e21_sh = closed_src['Close'].ewm(span=21, adjust=False).mean()
                 e9_now = float(e9_sh.iloc[-1])
@@ -1861,8 +1874,11 @@ class MarketScoringEngine:
                 shelf_lo = float(shelf_df['Low'].min())
                 box_pct = ((shelf_hi - shelf_lo) / shelf_lo * 100.0) if shelf_lo > 0 else 9.9
                 brk_o, brk_c = float(brk_bar['Open']), float(brk_bar['Close'])
-                ema_ok_sh = (e9_now > e21_now) and (e9_now >= e9_prev * 0.9990)
-                brk_green = (brk_c > brk_o) and (brk_c > shelf_hi) and (current_price >= brk_c * 0.9985) and ema_ok_sh
+                vol_med_sh = float(closed_src['Volume'].iloc[-10:-1].median()) if 'Volume' in closed_src.columns else 1.0
+                brk_vol_ok = True if vol_med_sh <= 0 else (float(brk_bar['Volume']) >= vol_med_sh * 1.25)
+                ext_sh_pct = ((current_price - e9_now) / e9_now * 100.0) if e9_now > 0 else 0.0
+                ema_ok_sh = (e9_now > e21_now * 1.0003) and (e9_now > e9_prev) and (ext_sh_pct <= 0.35)
+                brk_green = (brk_c > brk_o) and (brk_c > shelf_hi) and (current_price >= brk_c * 0.9990) and ema_ok_sh and brk_vol_ok
                 if box_pct <= 0.42 and brk_green:
                     brk_pct = ((brk_c - shelf_hi) / shelf_hi * 100.0) if shelf_hi > 0 else 0.0
                     buy_score = min(98, max(76, round(80 + brk_pct * 25)))
@@ -1922,7 +1938,8 @@ class MarketScoringEngine:
         e21_1m_s = closed_src['Close'].ewm(span=21, adjust=False).mean()
         e9_1m_val = float(e9_1m_s.iloc[-1]) if len(e9_1m_s) >= 1 else current_price
         e21_1m_val = float(e21_1m_s.iloc[-1]) if len(e21_1m_s) >= 1 else current_price
-        uptrend_pullback_ok = (e9_1m_val > e21_1m_val) and (current_price > e21_1m_val) and (b_g1_c > e9_1m_val * 0.9985)
+        ext_p1m_pct = ((current_price - e9_1m_val) / e9_1m_val * 100.0) if e9_1m_val > 0 else 0.0
+        uptrend_pullback_ok = (e9_1m_val > e21_1m_val) and (current_price > e21_1m_val) and (b_g1_c > e9_1m_val * 0.9985) and (ext_p1m_pct <= 0.38)
         meaningful_green_snap = (g1_body >= r2_body * 0.80)
 
         if red1_ok and red2_ok and grn1_ok and meaningful_green_snap and uptrend_pullback_ok:
@@ -2213,10 +2230,10 @@ class MarketScoringEngine:
                 if current_price <= s2_floor:
                     return {'type': 'Intraday Momentum', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f"S2 VELOCITY FLOOR HIT (+{pnl_pct:.2f}%). Protected +1.00% gain (Peak +{peak_pnl_pct:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Velocity Floor Lock', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(Lock +1.00%)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': f"Velocity Lock (+{pnl_pct:.2f}%)"}
 
-            # VECTOR VELOCITY SCALP-TO-RUNNER LOCK: +0.20% floor at +0.50% peak; +0.50% floor at +1.00% peak (uncapped upside)
-            if 'vector velocity' in prof and peak_pnl_pct >= 0.50:
-                vv_mult = 1.0050 if peak_pnl_pct >= 1.00 else 1.0020
-                vv_lbl = '+0.50%' if peak_pnl_pct >= 1.00 else '+0.20%'
+            # VECTOR VELOCITY SCALP-TO-RUNNER LOCK: +0.20% floor at +0.60% peak; +0.50% floor at +1.05% peak (uncapped upside)
+            if 'vector velocity' in prof and peak_pnl_pct >= 0.60:
+                vv_mult = 1.0050 if peak_pnl_pct >= 1.05 else 1.0020
+                vv_lbl = '+0.50%' if peak_pnl_pct >= 1.05 else '+0.20%'
                 vv_floor_px = avg_buy_price * vv_mult
                 if current_price <= vv_floor_px:
                     return {'type': 'Intraday Momentum', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f"VECTOR VELOCITY LOCK HIT (+{pnl_pct:.2f}%). Protected {vv_lbl} floor (Peak +{peak_pnl_pct:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Scalp-Runner Lock', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': f'(Lock {vv_lbl})', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': f"Locked {vv_lbl} (+{pnl_pct:.2f}%)"}
@@ -2348,17 +2365,13 @@ class MarketScoringEngine:
                 return {'type': 'Intraday Momentum', 'score': 0, 'tranches': 0, 'discount': f"{pnl_pct:.2f}%", 'reason': f"HARD STOP LOSS TRIPPED ({pnl_pct:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Stop Loss', 'color': '#ff5364', 'action_main': 'SELL', 'action_sub': '(Stop Loss)', 'action_color': '#ff5364', 'regime': regime, 'trade_type': trade_type, 'health_pct': health_pct, 'health_color': health_color, 'health_text': health_text}
             return {'type': 'Intraday Momentum', 'score': 80, 'tranches': 1, 'discount': f"{pnl_pct:.2f}%", 'reason': f"RIDING TREND. High Water Mark: ${highest_price:.2f} (Stop: {trail_pct:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Trailing Stop Active', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(Riding Winner)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': health_pct, 'health_color': health_color, 'health_text': health_text}
 
-        # OPENING WINDOW ENGINE (14:30 - 14:50 UK): Overnight Gap-Fade Reversal + 15m Opening Range Breakout (ORB)
-        if any(x in prof for x in ['vector', 'apex', 'velocity', 'pulse', 'tqm', 'tq', 'test s']) and is_3x_etf:
-            if now_uk.weekday() < 5 and now_uk.hour == 14 and 30 <= now_uk.minute < 50:
-                open_res = self.evaluate_opening_window(df_5m, current_price, ticker, is_inverse, prof, regime, pct_change_5d)
-                if open_res is not None:
-                    return open_res
+        # UNIVERSAL OPENING BELL SHIELD (14:30 - 14:50 UK): Block entries during chaotic first 20m across all 5m profiles
+        if now_uk.weekday() < 5 and now_uk.hour == 14 and 30 <= now_uk.minute < 50:
+            return {'type': 'Opening Shield', 'score': 25, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': 'Opening Shield (14:30–14:50 UK): Letting opening bell whipsaws settle before trend entries.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Opening Shield', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(Opening Shield)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'Opening Shield'}
 
         reg_score = regime.get('score', 50) if isinstance(regime, dict) else 50
-        intraday_session_gain = ((current_price - float(today_s5['Open'].iloc[0])) / float(today_s5['Open'].iloc[0]) * 100.0) if ('Open' in df_5m.columns and 'today_s5' in locals() and not today_s5.empty and float(today_s5['Open'].iloc[0]) > 0) else 0.0
-        if is_inverse and reg_score > 52 and intraday_session_gain < 0.50 and not (ema9 > ema21 and ema9 > prev_ema9):
-            return {'type': 'Intraday Momentum', 'score': 20, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"SQQQ blocked: Macro sentiment ({reg_score}/100) not in cooling/bear regime (≤45 required).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Regime Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Blocked)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
+        if is_inverse and reg_score > 30:
+            return {'type': 'Intraday Momentum', 'score': 15, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"SQQQ blocked: Macro sentiment ({reg_score}/100) above 30 deep-Bear threshold — skipping counter-trend chop.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Regime Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Blocked)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
 
         # ENTRY LOGIC: Rising 9/21-EMA Alignment + Session-High / 1H-Shelf Breakout Confirmation
         intraday_pct = ((current_price - df_5m['Close'].iloc[-12]) / df_5m['Close'].iloc[-12]) * 100.0 if len(df_5m) >= 12 else 0.5
@@ -2389,8 +2402,8 @@ class MarketScoringEngine:
         at_double_top = (
             prior_high_12 > 0
             and current_price <= prior_high_12
-            and ((prior_high_12 - current_price) / prior_high_12 * 100.0) < 0.25
-            and bounce_from_low_pct > 0.85
+            and ((prior_high_12 - current_price) / prior_high_12 * 100.0) < 0.50
+            and bounce_from_low_pct > 0.70
         )
         session_low = float(today_s5['Low'].min()) if ('Low' in df_5m.columns and 'today_s5' in locals() and len(today_s5) >= 2) else swing_low_6
         swing_low_4 = float(df_5m['Low'].tail(4).min()) if 'Low' in df_5m.columns and len(df_5m) >= 4 else swing_low_6
@@ -2459,7 +2472,7 @@ class MarketScoringEngine:
 
         if 'apex' in prof:
             has_ema_trend = post_open_ready and (ema9 > ema21) and ema_rising and (current_price > ema9) and bar_is_green and (breaks_30m_shelf or breaks_1h_shelf)
-        elif ('vector velocity' not in prof) and any(x in prof for x in ['velocity', 'pulse']):
+        elif any(x in prof for x in ['velocity', 'pulse']):
             has_ema_trend = post_open_ready and (ema9 > ema21) and (ema9 >= prev_ema9) and (current_price > ema9) and bar_is_green and (dist_from_ema9_pct <= 0.45)
         else:
             has_ema_trend = post_open_ready and (ema9 > ema21) and ema_rising and (current_price > ema9) and bar_is_green and (intraday_pct >= -1.50)
@@ -2511,12 +2524,12 @@ class MarketScoringEngine:
                 if vol_ratio < 0.85 and not breaks_1h_shelf:
                     return {'type': 'Intraday Momentum', 'score': 46, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Apex Volume Gate: Current bar volume ({vol_ratio:.1f}x) below 1.05x breakout requirement.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Low Volume', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting 1.05x Vol)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
             elif 'vector velocity' in prof:
-                # Vector Velocity: Vector Trend Launch + Velocity +0.35% 1m Anti-Chase Guard (uncapped runner upside)
-                max_extension = (0.50 if late_chop_window else 0.75) if is_3x_etf else 0.35
+                # Vector Velocity: Velocity Pulse 72%-WR Entry Gate (0.55% max ext, +0.35% 1m anti-chase, RSI<=74) + Vector Uncapped Runner Exit
+                max_extension = (0.40 if late_chop_window else 0.55) if is_3x_etf else 0.30
                 if is_3x_etf and ext_1m_pct > 0.35:
                     return {'type': 'Intraday Momentum', 'score': 45, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Vector Velocity 1m Anti-Chase: Price is +{ext_1m_pct:.2f}% above 1m 9-EMA (max +0.35%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overextended', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Anti-Chase)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': f"Overextended (+{ext_1m_pct:.2f}%)"}
-                if rsi > 76:
-                    return {'type': 'Intraday Momentum', 'score': 44, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Vector Velocity RSI Gate: RSI ({rsi:.1f}) above 76 ceiling.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI Overbought', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 76)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Scanning...'}
+                if rsi > 74:
+                    return {'type': 'Intraday Momentum', 'score': 44, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Vector Velocity RSI Gate: RSI ({rsi:.1f}) above 74 ceiling.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI Overbought', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 74)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Scanning...'}
             elif any(x in prof for x in ['velocity', 'pulse']):
                 # Velocity Pulse: Crisp RSI 50-74 Early Breakout Scalper (+0.95% quick take-profit, strict anti-chase)
                 max_extension = (0.40 if late_chop_window else 0.55) if is_3x_etf else 0.30
@@ -3036,7 +3049,7 @@ def process_auto_profile(prof_name, client_email=None):
         is_ema_cross_prof = ('ema cross' in active_profile or 'ema squeeze' in active_profile)
         is_micro_shelf_prof = any(x in active_profile for x in ['micro-shelf', 'micro shelf'])
         cur_mins = now_uk.hour * 60 + now_uk.minute
-        if (is_ema_cross_prof or is_pulse_1m_prof) and now_uk.weekday() < 5 and (14 * 60 + 30) <= cur_mins < (14 * 60 + 50):
+        if now_uk.weekday() < 5 and (14 * 60 + 30) <= cur_mins < (14 * 60 + 50):
             is_curfew_active = True
         if not is_pulse_1m_prof and not is_ema_cross_prof and cur_mins >= (19 * 60 + 45):
             is_curfew_active = True
@@ -3107,7 +3120,20 @@ def process_auto_profile(prof_name, client_email=None):
 
         if buys and rem_cash >= MIN_BUY_VALUE and slots_available > 0:
             buys.sort(key=lambda x: x['s'], reverse=True)
-            valid_buys = [b for b in buys if time.time() >= ud.get('cooldowns', {}).get(b['t'], 0)]
+            now_ts_buy = time.time()
+            valid_buys = [b for b in buys if now_ts_buy >= ud.get('cooldowns', {}).get(b['t'], 0)]
+            # Pulse 1M Reversal Blow-Off Re-Entry Guard: within 15m of exiting a ticker, block chasing > +0.50% above that exit price
+            if engine._get_1m_variant(active_profile) == 'reversal' and is_pulse_1m_prof and valid_buys:
+                filtered_p1m = []
+                for b in valid_buys:
+                    last_tk_sell = next((h for h in real_hist_for_cd if h.get('action') == 'SELL' and h.get('ticker') == b['t'] and h.get('date_str') == today_str), None)
+                    if last_tk_sell:
+                        s_ts = int(last_tk_sell.get('timestamp') or 0)
+                        s_px = float(last_tk_sell.get('price') or 0.0)
+                        if s_ts > 0 and s_px > 0 and (now_ts_buy - s_ts) <= 900 and b['p'] > (s_px * 1.0050):
+                            continue
+                    filtered_p1m.append(b)
+                valid_buys = filtered_p1m
             top_buys = valid_buys[:slots_available]
             if top_buys:
                 # Gear-controlled allocation per trade
