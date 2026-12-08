@@ -1972,6 +1972,9 @@ class MarketScoringEngine:
 
             now_uk_sq = pd.Timestamp.now(tz='Europe/London')
             pct_chg_sq = ((current_price - float(df_sq_1m['Close'].iloc[0])) / float(df_sq_1m['Close'].iloc[0])) * 100.0 if float(df_sq_1m['Close'].iloc[0]) > 0 else 0.0
+            reg_sc_sq = regime.get('score', 50) if isinstance(regime, dict) else 50
+            if avg_buy_price == 0 and is_inverse_sq and (reg_sc_sq > 30 or pct_chg_sq < 0.75):
+                return {'type': 'EMA Squeeze 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"SQQQ Chop Guard: Requires Regime <=30 (now {reg_sc_sq}) & >=+0.75% intraday SQQQ expansion (now {pct_chg_sq:+.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
 
             closes_sq = df_sq_1m['Close'].astype(float).copy()
             if current_price > 0:
@@ -2083,6 +2086,9 @@ class MarketScoringEngine:
 
             now_uk_ec = pd.Timestamp.now(tz='Europe/London')
             pct_chg_ec = ((current_price - float(df_ec_1m['Close'].iloc[0])) / float(df_ec_1m['Close'].iloc[0])) * 100.0 if float(df_ec_1m['Close'].iloc[0]) > 0 else 0.0
+            reg_sc_ec = regime.get('score', 50) if isinstance(regime, dict) else 50
+            if avg_buy_price == 0 and is_inverse_ec and (reg_sc_ec > 30 or pct_chg_ec < 0.75):
+                return {'type': 'EMA Cross 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"SQQQ Chop Guard: Requires Regime <=30 (now {reg_sc_ec}) & >=+0.75% intraday SQQQ expansion (now {pct_chg_ec:+.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
 
             closes_ec = df_ec_1m['Close'].astype(float).copy()
             if current_price > 0:
@@ -2370,8 +2376,9 @@ class MarketScoringEngine:
             return {'type': 'Opening Shield', 'score': 25, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': 'Opening Shield (14:30–14:50 UK): Letting opening bell whipsaws settle before trend entries.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Opening Shield', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(Opening Shield)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'Opening Shield'}
 
         reg_score = regime.get('score', 50) if isinstance(regime, dict) else 50
-        if is_inverse and reg_score > 30:
-            return {'type': 'Intraday Momentum', 'score': 15, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"SQQQ blocked: Macro sentiment ({reg_score}/100) above 30 deep-Bear threshold — skipping counter-trend chop.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Regime Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Blocked)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
+        intraday_from_open_pct = ((current_price - float(today_s5['Open'].iloc[0])) / float(today_s5['Open'].iloc[0]) * 100.0) if ('Open' in df_5m.columns and 'today_s5' in locals() and not today_s5.empty and float(today_s5['Open'].iloc[0]) > 0) else 0.0
+        if is_inverse and (reg_score > 30 or intraday_from_open_pct < 0.75):
+            return {'type': 'Intraday Momentum', 'score': 15, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"SQQQ blocked: Needs Regime <=30 ({reg_score}/100) AND >=+0.75% intraday expansion above 14:30 open ({intraday_from_open_pct:+.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Regime Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
 
         # ENTRY LOGIC: Rising 9/21-EMA Alignment + Session-High / 1H-Shelf Breakout Confirmation
         intraday_pct = ((current_price - df_5m['Close'].iloc[-12]) / df_5m['Close'].iloc[-12]) * 100.0 if len(df_5m) >= 12 else 0.5
@@ -2468,6 +2475,11 @@ class MarketScoringEngine:
         # - Apex Precision: 1H-Shelf / Range Breakout sniper (Price > prior_high_12 + rising EMAs)
         # - Velocity Pulse: 9-EMA Pullback Bounce scalper (uptrend pullback within 0.45% of 9-EMA bouncing green)
         dist_from_ema9_pct = abs((current_price - ema9) / ema9 * 100.0) if ema9 > 0 else 9.9
+        win_1h = today_s5.tail(12) if ('today_s5' in locals() and len(today_s5) >= 6) else df_5m.tail(12)
+        range_1h_pct = ((float(win_1h['high'].max()) - float(win_1h['low'].min())) / float(win_1h['low'].min()) * 100.0) if ('high' in win_1h.columns and float(win_1h['low'].min()) > 0) else 2.0
+        in_dead_sawtooth = is_3x_etf and (range_1h_pct < 1.15) and (not (session_high > 0 and current_price > session_high))
+        if in_dead_sawtooth:
+            return {'type': 'intraday momentum', 'score': 28, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"sawtooth compression filter: 1h range ({range_1h_pct:.2f}%) below 1.15% minimum — skipping flat sideways chop.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'range chop blocked', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(flat 1h range)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'flat chop'}
         in_lower_high_trap = is_3x_etf and (below_session_high_pct > 1.25) and (not breaks_1h_shelf) and (not breaks_30m_shelf) and (not has_cap_vreversal) and (not has_arch_reclaim)
 
         if 'apex' in prof:
@@ -3058,8 +3070,18 @@ def process_auto_profile(prof_name, client_email=None):
         if not is_pulse_1m_prof and today_stops_cnt >= 3:
             is_curfew_active = True
 
-        # Post-Sell Cooldown: 15 mins (900s) after 2 consecutive losses on Micro-Shelf 1M; 60s on other 1m / 9-21 bots; 900s on 5m profiles
-        cd_duration = (180 if (len(hist) >= 2 and hist[0].get('action') == 'sell' and any(b.get('ticker') == hist[0].get('ticker') and b.get('action') == 'buy' and float(hist[0].get('price') or 0) < float(b.get('price') or 0) for b in hist[1:4])) else 60) if (is_ema_cross_prof or is_pulse_1m_prof) else 900
+        # Post-Sell Cooldown: 300s (5m) after a loss / 60s after a win on 1m & 9-21 bots; 900s (15m) after 2 losses on Micro-shelf or any exit on 5m profiles
+        _last_is_loss = (
+            len(hist) >= 2
+            and str(hist[0].get('action') or '').upper() == 'sell'
+            and any(
+                b.get('ticker') == hist[0].get('ticker')
+                and str(b.get('action') or '').upper() == 'buy'
+                and float(hist[0].get('price') or 0) < float(b.get('price') or 0)
+                for b in hist[1:5]
+            )
+        )
+        cd_duration = (300 if _last_is_loss else 60) if (is_ema_cross_prof or is_pulse_1m_prof) else 900
         if is_micro_shelf_prof:
             _ms_sells = [h for h in hist if h.get('action') == 'SELL' and h.get('date_str') == today_str and h.get('ticker') not in ['CALIBRATION', 'CAPITAL_INJECTION', 'ALPACASYNC']]
             if len(_ms_sells) >= 2:
@@ -5755,7 +5777,17 @@ def get_data():
             h for h in hist
             if h.get('ticker') and h.get('ticker') not in ['CALIBRATION', 'CAPITAL_INJECTION', 'ALPACASYNC']
         ]
-        cd_total_guard = (180 if (len(real_hist_guard) >= 2 and real_hist_guard[0].get('action') == 'sell' and any(b.get('ticker') == real_hist_guard[0].get('ticker') and b.get('action') == 'buy' and float(real_hist_guard[0].get('price') or 0) < float(b.get('price') or 0) for b in real_hist_guard[1:4])) else 60) if ('ema cross' in active_profile or 'ema squeeze' in active_profile or engine._is_1m_family(active_profile)) else 900
+        _ui_last_loss = (
+            len(real_hist_guard) >= 2
+            and str(real_hist_guard[0].get('action') or '').upper() == 'sell'
+            and any(
+                b.get('ticker') == real_hist_guard[0].get('ticker')
+                and str(b.get('action') or '').upper() == 'buy'
+                and float(real_hist_guard[0].get('price') or 0) < float(b.get('price') or 0)
+                for b in real_hist_guard[1:5]
+            )
+        )
+        cd_total_guard = (300 if _ui_last_loss else 60) if ('ema cross' in active_profile or 'ema squeeze' in active_profile or engine._is_1m_family(active_profile)) else 900
         cd_15m_rem = 0
         if real_hist_guard and real_hist_guard[0].get('action') == 'SELL':
             last_sell_ts = int(real_hist_guard[0].get('timestamp') or 0)
