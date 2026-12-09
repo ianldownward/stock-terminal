@@ -2383,7 +2383,7 @@ class MarketScoringEngine:
             return {'type': 'Opening Shield', 'score': 25, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': 'Opening Shield (14:30–14:50 UK): Letting opening bell whipsaws settle before trend entries.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Opening Shield', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(Opening Shield)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'Opening Shield'}
 
         reg_score = regime.get('score', 50) if isinstance(regime, dict) else 50
-        low_45m_5m = float(df_5m['low'].tail(9).min()) if ('low' in df_5m.columns and len(df_5m) >= 3) else current_price
+        low_45m_5m = float(df_5m['Low'].tail(9).min()) if ('Low' in df_5m.columns and len(df_5m) >= 3) else current_price
         surge_45m_5m = ((current_price - low_45m_5m) / low_45m_5m * 100.0) if low_45m_5m > 0 else 0.0
         if is_inverse and (reg_score > 42 or surge_45m_5m < 0.65):
             return {'type': 'Intraday Momentum', 'score': 15, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"SQQQ blocked: Needs QQQ 5m Bear Regime <=42 ({reg_score}/100) AND >=+0.65% 45m wave launch (+{surge_45m_5m:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Regime Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
@@ -2483,11 +2483,6 @@ class MarketScoringEngine:
         # - Apex Precision: 1H-Shelf / Range Breakout sniper (Price > prior_high_12 + rising EMAs)
         # - Velocity Pulse: 9-EMA Pullback Bounce scalper (uptrend pullback within 0.45% of 9-EMA bouncing green)
         dist_from_ema9_pct = abs((current_price - ema9) / ema9 * 100.0) if ema9 > 0 else 9.9
-        win_1h = today_s5.tail(12) if ('today_s5' in locals() and len(today_s5) >= 6) else df_5m.tail(12)
-        range_1h_pct = ((float(win_1h['high'].max()) - float(win_1h['low'].min())) / float(win_1h['low'].min()) * 100.0) if ('high' in win_1h.columns and float(win_1h['low'].min()) > 0) else 2.0
-        in_dead_sawtooth = is_3x_etf and (range_1h_pct < 1.15) and (not (session_high > 0 and current_price > session_high))
-        if in_dead_sawtooth:
-            return {'type': 'intraday momentum', 'score': 28, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"sawtooth compression filter: 1h range ({range_1h_pct:.2f}%) below 1.15% minimum — skipping flat sideways chop.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'range chop blocked', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(flat 1h range)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'flat chop'}
         in_lower_high_trap = is_3x_etf and (below_session_high_pct > 1.25) and (not breaks_1h_shelf) and (not breaks_30m_shelf) and (not has_cap_vreversal) and (not has_arch_reclaim)
 
         if 'apex' in prof:
@@ -3079,13 +3074,13 @@ def process_auto_profile(prof_name, client_email=None):
         if not is_pulse_1m_prof and today_stops_cnt >= 3:
             is_curfew_active = True
 
-        # Post-Sell Cooldown: 300s (5m) after a loss / 60s after a win on 1m & 9-21 bots; 900s (15m) after 2 losses on Micro-shelf or any exit on 5m profiles
+        # Post-Sell Cooldown: 300s (5m) after a loss / 60s after a win on 1m & 9-21 bots; 900s (15m) after 2 losses on Micro-Shelf or any exit on 5m profiles
         _last_is_loss = (
             len(hist) >= 2
-            and str(hist[0].get('action') or '').upper() == 'sell'
+            and str(hist[0].get('action') or '').upper() == 'SELL'
             and any(
                 b.get('ticker') == hist[0].get('ticker')
-                and str(b.get('action') or '').upper() == 'buy'
+                and str(b.get('action') or '').upper() == 'BUY'
                 and float(hist[0].get('price') or 0) < float(b.get('price') or 0)
                 for b in hist[1:5]
             )
@@ -3116,8 +3111,8 @@ def process_auto_profile(prof_name, client_email=None):
                 if not any(d['ticker'] == h['ticker'] and d['action'] == 'SELL' for d in dirs):
                     dirs.append({'ticker': h['ticker'], 'action': 'SELL', 'shares': h['shares'], 'price': h['price'], 'amount': round(h['value'], 2)})
 
-        # Execute immediate sale when Daily Account Ratchet floor is breached
-        if force_daily_floor_sell and held_scores:
+        # Execute immediate sale & lock for the day ONLY when Daily Account Ratchet floor is touched/breached (holding or flat)
+        if force_daily_floor_sell:
             for h in held_scores:
                 if not any(d['ticker'] == h['ticker'] and d['action'] == 'SELL' for d in dirs):
                     dirs.append({
@@ -3131,6 +3126,7 @@ def process_auto_profile(prof_name, client_email=None):
                     })
             ud['ratchet_locked'] = True
             ud['locked_floor_val'] = daily_floor_locked
+            buys = []
             def _mut_ratchet_lock(f_ud, fl=daily_floor_locked):
                 f_ud['ratchet_locked'] = True
                 f_ud['locked_floor_val'] = fl
