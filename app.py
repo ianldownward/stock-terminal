@@ -2533,11 +2533,14 @@ class MarketScoringEngine:
             ema_extension_pct = ((current_price - ema9) / ema9) * 100.0
             late_chop_window = (now_uk.hour >= 18)
             if 'apex' in prof:
-                # Apex Precision: Institutional Volume Breakout Sniper (requires >=1.05x vol or 1H shelf break)
-                max_extension = (0.85 if late_chop_window else 1.75) if is_3x_etf else 0.45
-                max_extension = (1.35 if late_chop_window else 2.10) if is_3x_etf else 0.45
-                if vol_ratio < 0.85 and not breaks_1h_shelf:
+                # Apex Precision: Institutional Volume Breakout Sniper (>=1.05x vol + <=0.95% 5m ext + <=0.48% 1m anti-chase + RSI<=76)
+                max_extension = (0.60 if late_chop_window else 0.95) if is_3x_etf else 0.45
+                if vol_ratio < 1.05:
                     return {'type': 'Intraday Momentum', 'score': 46, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Apex Volume Gate: Current bar volume ({vol_ratio:.1f}x) below 1.05x breakout requirement.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Low Volume', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting 1.05x Vol)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
+                if is_3x_etf and ext_1m_pct > 0.48:
+                    return {'type': 'Intraday Momentum', 'score': 45, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Apex 1m Anti-Chase: Price is +{ext_1m_pct:.2f}% above 1m 9-EMA (max +0.48%) — skipping vertical spike top.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overextended', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Anti-Chase)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': f"Overextended (+{ext_1m_pct:.2f}%)"}
+                if rsi > 76:
+                    return {'type': 'Intraday Momentum', 'score': 44, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Apex RSI Gate: RSI ({rsi:.1f}) above 76 breakout ceiling.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI Overbought', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 76)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Scanning...'}
             elif 'vector velocity' in prof:
                 # Vector Velocity: Velocity Pulse 72%-WR Entry Gate (0.55% max ext, +0.35% 1m anti-chase, RSI<=74) + Vector Uncapped Runner Exit
                 max_extension = (0.40 if late_chop_window else 0.55) if is_3x_etf else 0.30
