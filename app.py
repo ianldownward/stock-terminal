@@ -1887,14 +1887,17 @@ class MarketScoringEngine:
                     return {'type': 'Micro-Shelf 1M', 'score': 48, 'tranches': 0, 'discount': f"{pct_change_1d:.2f}%", 'reason': f'1m Micro-Shelf Coiling: Tight {box_pct:.2f}% 4-bar box (${shelf_lo:.2f}–${shelf_hi:.2f}), awaiting breakout above ${shelf_hi:.2f}.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Coiling Box', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(Coiling Box)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'Coiling Box'}
             return {'type': 'Micro-Shelf 1M', 'score': 12, 'tranches': 0, 'discount': f"{pct_change_1d:.2f}%", 'reason': 'Scanning 1m candles for tight 4-bar consolidation box breakout.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'No Setup', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting Shelf)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
 
-        # VARIANT C: EMA-9 SNAP 1M (requires >=12 session bars + 1m 9>21 EMA uptrend + anti-chase cap <= +0.40% above 21-EMA)
+        # VARIANT C: EMA-9 SNAP 1M (requires >=12 session bars + 1m 9>21 EMA staircase uptrend + <= +0.35% from 9-ema)
         if variant == 'ema9':
+            reg_sc_e9 = regime.get('score', 50) if isinstance(regime, dict) else 50
+            if is_inverse and reg_sc_e9 > 42:
+                return {'type': 'ema-9 Snap 1M', 'score': 15, 'tranches': 0, 'discount': f"{pct_change_1d:.2f}%", 'reason': f'SQQQ Blocked: QQQ 5m trend not bearish ({reg_sc_e9}/100 > 42).', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Blocked)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
             if len(closed_src) >= 12:
                 e9_s = closed_src['Close'].ewm(span=9, adjust=False).mean()
                 e21_s = closed_src['Close'].ewm(span=21, adjust=False).mean()
                 e9_now, e9_prev = float(e9_s.iloc[-1]), float(e9_s.iloc[-2])
                 e21_now = float(e21_s.iloc[-1])
-                ext_21_ema9 = ((current_price - e21_now) / e21_now * 100.0) if e21_now > 0 else 0.0
+                ext_9_ema9 = ((current_price - e9_now) / e9_now * 100.0) if e9_now > 0 else 0.0
                 dip_bar = closed_src.iloc[-2]
                 snap_bar = closed_src.iloc[-1]
                 dip_o, dip_c, dip_l = float(dip_bar['Open']), float(dip_bar['Close']), float(dip_bar['Low'])
@@ -1903,7 +1906,7 @@ class MarketScoringEngine:
                 snp_body_pct = ((snp_c - snp_o) / snp_o * 100.0) if snp_o > 0 else 0.0
                 snp_range = max(0.0001, snp_h - snp_l)
                 snp_close_pos = (snp_c - snp_l) / snp_range
-                trend_up = (e9_now > e21_now * 1.0004) and (e9_now > e9_prev * 1.0003) and (ext_21_ema9 <= 0.40)
+                trend_up = (e9_now > e21_now * 1.0004) and (e9_now > e9_prev * 1.0002) and (ext_9_ema9 <= 0.35)
                 dipped_9 = (dip_c < dip_o) and (dip_body_pct >= 0.12) and (dip_l <= e9_prev * 1.0015) and (dip_c > e21_now)
                 snapped_9 = (float(src_1m['Close'].iloc[-1]) > float(src_1m['Open'].iloc[-1])) and (snp_c > snp_o) and (snp_body_pct >= 0.14) and (snp_close_pos >= 0.65) and (snp_c > e9_now) and (snp_c >= dip_o) and (current_price >= snp_c * 0.9995)
                 if trend_up and dipped_9 and snapped_9:
@@ -1973,8 +1976,10 @@ class MarketScoringEngine:
             now_uk_sq = pd.Timestamp.now(tz='Europe/London')
             pct_chg_sq = ((current_price - float(df_sq_1m['Close'].iloc[0])) / float(df_sq_1m['Close'].iloc[0])) * 100.0 if float(df_sq_1m['Close'].iloc[0]) > 0 else 0.0
             reg_sc_sq = regime.get('score', 50) if isinstance(regime, dict) else 50
-            if avg_buy_price == 0 and is_inverse_sq and (reg_sc_sq > 30 or pct_chg_sq < 0.75):
-                return {'type': 'EMA Squeeze 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"SQQQ Chop Guard: Requires Regime <=30 (now {reg_sc_sq}) & >=+0.75% intraday SQQQ expansion (now {pct_chg_sq:+.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
+            low_45m_sq = float(df_sq_1m['Low'].tail(45).min()) if 'Low' in df_sq_1m.columns else current_price
+            surge_45m_sq = ((current_price - low_45m_sq) / low_45m_sq * 100.0) if low_45m_sq > 0 else 0.0
+            if avg_buy_price == 0 and is_inverse_sq and (reg_sc_sq > 42 or surge_45m_sq < 0.65):
+                return {'type': 'EMA Squeeze 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"SQQQ Chop Guard: Requires QQQ Bear Regime <=42 (now {reg_sc_sq}) & >=+0.65% 45m wave launch (now +{surge_45m_sq:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
 
             closes_sq = df_sq_1m['Close'].astype(float).copy()
             if current_price > 0:
@@ -2087,8 +2092,10 @@ class MarketScoringEngine:
             now_uk_ec = pd.Timestamp.now(tz='Europe/London')
             pct_chg_ec = ((current_price - float(df_ec_1m['Close'].iloc[0])) / float(df_ec_1m['Close'].iloc[0])) * 100.0 if float(df_ec_1m['Close'].iloc[0]) > 0 else 0.0
             reg_sc_ec = regime.get('score', 50) if isinstance(regime, dict) else 50
-            if avg_buy_price == 0 and is_inverse_ec and (reg_sc_ec > 30 or pct_chg_ec < 0.75):
-                return {'type': 'EMA Cross 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"SQQQ Chop Guard: Requires Regime <=30 (now {reg_sc_ec}) & >=+0.75% intraday SQQQ expansion (now {pct_chg_ec:+.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
+            low_45m_ec = float(df_ec_1m['Low'].tail(45).min()) if 'Low' in df_ec_1m.columns else current_price
+            surge_45m_ec = ((current_price - low_45m_ec) / low_45m_ec * 100.0) if low_45m_ec > 0 else 0.0
+            if avg_buy_price == 0 and is_inverse_ec and (reg_sc_ec > 42 or surge_45m_ec < 0.65):
+                return {'type': 'EMA Cross 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"SQQQ Chop Guard: Requires QQQ Bear Regime <=42 (now {reg_sc_ec}) & >=+0.65% 45m wave launch (now +{surge_45m_ec:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
 
             closes_ec = df_ec_1m['Close'].astype(float).copy()
             if current_price > 0:
@@ -2376,9 +2383,10 @@ class MarketScoringEngine:
             return {'type': 'Opening Shield', 'score': 25, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': 'Opening Shield (14:30–14:50 UK): Letting opening bell whipsaws settle before trend entries.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Opening Shield', 'color': '#ffd400', 'action_main': 'HOLD / WAIT', 'action_sub': '(Opening Shield)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'Opening Shield'}
 
         reg_score = regime.get('score', 50) if isinstance(regime, dict) else 50
-        intraday_from_open_pct = ((current_price - float(today_s5['Open'].iloc[0])) / float(today_s5['Open'].iloc[0]) * 100.0) if ('Open' in df_5m.columns and 'today_s5' in locals() and not today_s5.empty and float(today_s5['Open'].iloc[0]) > 0) else 0.0
-        if is_inverse and (reg_score > 30 or intraday_from_open_pct < 0.75):
-            return {'type': 'Intraday Momentum', 'score': 15, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"SQQQ blocked: Needs Regime <=30 ({reg_score}/100) AND >=+0.75% intraday expansion above 14:30 open ({intraday_from_open_pct:+.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Regime Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
+        low_45m_5m = float(df_5m['low'].tail(9).min()) if ('low' in df_5m.columns and len(df_5m) >= 3) else current_price
+        surge_45m_5m = ((current_price - low_45m_5m) / low_45m_5m * 100.0) if low_45m_5m > 0 else 0.0
+        if is_inverse and (reg_score > 42 or surge_45m_5m < 0.65):
+            return {'type': 'Intraday Momentum', 'score': 15, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"SQQQ blocked: Needs QQQ 5m Bear Regime <=42 ({reg_score}/100) AND >=+0.65% 45m wave launch (+{surge_45m_5m:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Regime Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
 
         # ENTRY LOGIC: Rising 9/21-EMA Alignment + Session-High / 1H-Shelf Breakout Confirmation
         intraday_pct = ((current_price - df_5m['Close'].iloc[-12]) / df_5m['Close'].iloc[-12]) * 100.0 if len(df_5m) >= 12 else 0.5
@@ -2578,9 +2586,10 @@ class MarketScoringEngine:
             if 'test e17' in prof and (now_uk.hour > 19 or (now_uk.hour == 19 and now_uk.minute >= 45)):
                 return {'type': 'Curfew', 'score': 0, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': 'E17 Session Curfew: No new entries permitted after 19:45 BST.', 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Curfew Active', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(Curfew Active)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Curfew Active'}
 
-            # INDEX RUNNER BOOST: If market sentiment >= 60, grant broad index 3x ETFs a +25 priority bonus
-            etf_priority_bonus = 25 if (is_3x_etf and ticker in ['TQQQ', 'SOXL'] and reg_score >= 60) else (25 if is_inverse and reg_score <= 25 else 0)
-            buy_score = min(100, max(65, round(55 + max(0.0, intraday_pct) * 8 + max(0.0, 78 - rsi) * 0.5 + etf_priority_bonus)))
+            # RELATIVE VELOCITY RANKER: Automatically floats the strongest active 45m wave (TQQQ, SOXL, or SQQQ) to #1
+            wave_velocity_bonus = min(28, round(max(0.0, surge_45m_5m) * 12))
+            etf_priority_bonus = 15 if (is_3x_etf and ticker in ['TQQQ', 'SOXL'] and reg_score >= 58) else (15 if is_inverse and reg_score <= 42 else 0)
+            buy_score = min(100, max(65, round(55 + wave_velocity_bonus + max(0.0, 78 - rsi) * 0.4 + etf_priority_bonus)))
             return {'type': 'Intraday Momentum', 'score': buy_score, 'tranches': 1, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"SURGE DETECTED: Price > 9-EMA > 21-EMA, RSI {rsi:.1f}, Vol {vol_ratio:.1f}x{' [ETF PRIORITY]' if etf_priority_bonus else ''}.", 'is_smart': True, 'rec_buy': round(current_price*0.99, 2), 'rec_sell': round(current_price*1.02, 2), 'status': f"Fast {trade_type} Surge", 'color': '#0ecb81', 'action_main': 'BUY', 'action_sub': f"({trade_type} Surge)", 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
 
         return {'type': 'Intraday Momentum', 'score': 10, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Awaiting fast EMA crossover surge (RSI {rsi:.0f}).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'No Setup', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting Setup)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
@@ -2798,7 +2807,7 @@ def process_auto_profile(prof_name, client_email=None):
         r_clear_buf = 0.60
         force_daily_floor_sell = False
         daily_floor_locked = 0.0
-        if any(x in active_profile for x in ['vector', 'apex', 'velocity', 'pulse', 'tqm', 'tq', 'test s', 'ema cross', 'ema squeeze']):
+        if any(x in active_profile for x in ['vector', 'apex', 'velocity', 'pulse', '1m reversal', 'micro-shelf', 'micro shelf', 'ema-9 snap', 'ema9 snap', 'ema 9 snap', 'tqm', 'tq', 'test s', 'ema cross', 'ema squeeze']):
             if ud.get('last_ratchet_date') != today_str:
                 ud['last_ratchet_date'] = today_str
                 ud['daily_peak_pct'] = 0.0
@@ -5489,7 +5498,7 @@ def get_data():
             has_override = (u_data.get('ratchet_floor_override') is not None)
             is_manually_locked = (u_data.get('manual_locked_day') == today_str)
             is_ratchet_locked = bool(u_data.get('ratchet_locked') and len(user_holds) == 0 and (peak_pct_today >= r_start_lb or has_override))
-            is_locked = is_manually_locked or (u_data.get('ratchet_disabled_day')!=today_str and (is_ratchet_locked or (len(user_holds)==0 and day_pct>=r_start_lb and not has_override)))
+            is_locked = is_manually_locked or (u_data.get('ratchet_disabled_day') != today_str and is_ratchet_locked)
 
             if has_override:
                 active_floor_val = float(u_data.get('ratchet_floor_override'))
