@@ -5784,10 +5784,10 @@ def get_data():
         ]
         _ui_last_loss = (
             len(real_hist_guard) >= 2
-            and str(real_hist_guard[0].get('action') or '').upper() == 'sell'
+            and str(real_hist_guard[0].get('action') or '').upper() == 'SELL'
             and any(
                 b.get('ticker') == real_hist_guard[0].get('ticker')
-                and str(b.get('action') or '').upper() == 'buy'
+                and str(b.get('action') or '').upper() == 'BUY'
                 and float(real_hist_guard[0].get('price') or 0) < float(b.get('price') or 0)
                 for b in real_hist_guard[1:5]
             )
