@@ -1566,7 +1566,11 @@ class MarketScoringEngine:
 
     def _is_1m_family(self, prof_str):
         p = str(prof_str or '').lower()
-        return any(x in p for x in ['1m reversal', 'pulse 1m', 'micro-shelf', 'micro shelf', 'ema-9 snap', 'ema9 snap', 'ema 9 snap'])
+        return any(x in p for x in ['1m reversal', 'pulse 1m', 'ema-9 snap', 'ema9 snap', 'ema 9 snap'])
+
+    def _is_wave_rider(self, prof_str):
+        p = str(prof_str or '').lower()
+        return any(x in p for x in ['micro-shelf', 'micro shelf', 'wave rider'])
 
     def _get_1m_variant(self, prof_str):
         p = str(prof_str or '').lower()
@@ -1961,6 +1965,222 @@ class MarketScoringEngine:
         prof = profile.lower()
         if self._is_1m_family(prof):
             return self.score_pulse_1m_reversal(ticker, current_price, avg_buy_price=avg_buy_price, highest_price=highest_price, regime=regime, overnight_sweep=overnight_sweep, buy_timestamp=buy_timestamp, variant=self._get_1m_variant(prof))
+
+        if self._is_wave_rider(prof):
+            is_inv_wr = ticker in ['sqqq', '3sus.l']
+            t_type_wr = 'short' if is_inv_wr else 'long'
+            now_uk_wr = pd.timestamp.now(tz='europe/london')
+            df_5m_wr = df_5m if (df_5m is not none and not df_5m.empty and len(df_5m) >= 22) else (fetch_yf_data(ticker, "5d", "5m") if ticker else pd.dataframe())
+            if df_5m_wr is none or df_5m_wr.empty or len(df_5m_wr) < 22:
+                return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': '0.00%', 'reason': 'awaiting 5m candle history for wave rider.', 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'awaiting data', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(5m data)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'no data'}
+
+            c5_wr = df_5m_wr['close'].astype(float).copy()
+            if current_price > 0:
+                c5_wr.iloc[-1] = float(current_price)
+            e9_5m_s = c5_wr.ewm(span=9, adjust=false).mean()
+            e21_5m_s = c5_wr.ewm(span=21, adjust=false).mean()
+            e9_5m_now = float(e9_5m_s.iloc[-1])
+            e9_5m_prev = float(e9_5m_s.iloc[-2])
+            e21_5m_now = float(e21_5m_s.iloc[-1])
+            e21_5m_prev = float(e21_5m_s.iloc[-2])
+            pct_5d_wr = ((current_price - float(c5_wr.iloc[0])) / float(c5_wr.iloc[0]) * 100.0) if float(c5_wr.iloc[0]) > 0 else 0.0
+
+            # holding logic: ride 5m 21-ema structure through pullbacks; shift up to completed 5m 9-ema above +3.50% peak & 0.85% climax trail above +6.00%
+            if avg_buy_price > 0:
+                pnl_wr = ((current_price - avg_buy_price) / avg_buy_price) * 100.0
+                pnl_wr_str = f"({'+' if pnl_wr >= 0 else ''}{pnl_wr:.2f}%)"
+                eff_hi_wr = max(float(highest_price or 0.0), float(current_price or 0.0), float(avg_buy_price))
+                peak_wr = ((eff_hi_wr - avg_buy_price) / avg_buy_price) * 100.0
+                drop_wr = ((eff_hi_wr - current_price) / eff_hi_wr * 100.0) if eff_hi_wr > 0 else 0.0
+
+                if overnight_sweep and now_uk_wr.hour == 20 and now_uk_wr.minute >= 50:
+                    return {'type': 'eod sweep', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': 'overnight sweep: liquidating wave rider to 100% cash.', 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'overnight sweep', 'color': '#ff9900', 'action_main': 'sell', 'action_sub': '(overnight sweep)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'overnight sweep'}
+
+                # 1. hard initial disaster stop (-1.10%)
+                if pnl_wr <= -1.10:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"wave hard stop {pnl_wr_str}: cut failed breakout at -1.10% limit.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'wave stop (-1.1%)', 'color': '#ff5364', 'action_main': 'sell', 'action_sub': '(-1.10% stop)', 'action_color': '#ff5364', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff5364', 'health_text': f"stop {pnl_wr_str}"}
+
+                # 2. climax guard above +6.00% peak (0.85% live trail from high-water mark so parabolic tops never round-trip)
+                if peak_wr >= 6.00 and drop_wr >= 0.85:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"climax top harvest {pnl_wr_str}: banked parabolic wave on 0.85% drop from +{peak_wr:.2f}% peak.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'climax wave banked', 'color': '#0ecb81', 'action_main': 'sell', 'action_sub': '(climax bank)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f"banked {pnl_wr_str}"}
+
+                # 3. protected profit floors: +2.20% floor once peak >= +3.50%; +0.25% breakeven floor once peak >= +1.25%
+                if peak_wr >= 3.50 and pnl_wr <= 2.20:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"wave +2.20% floor {pnl_wr_str}: protected runner floor after +{peak_wr:.2f}% peak.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'wave floor banked', 'color': '#0ecb81', 'action_main': 'sell', 'action_sub': '(+2.2% floor)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 95, 'health_color': '#0ecb81', 'health_text': f"floor {pnl_wr_str}"}
+                if peak_wr >= 1.25 and pnl_wr <= 0.25:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"wave breakeven lock {pnl_wr_str}: protected +0.25% floor after +{peak_wr:.2f}% peak.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'wave be lock', 'color': '#0ecb81', 'action_main': 'sell', 'action_sub': '(+0.25% be)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 85, 'health_color': '#0ecb81', 'health_text': f"be lock {pnl_wr_str}"}
+
+                # 4. completed 5m structural trend breakdown exit (5m 9-ema once peak >= +3.50%; 5m 21-ema below +3.50%)
+                prev_5m_close_ts = int(df_5m_wr.index[-2].timestamp()) + 300
+                closed_5m_px = float(df_5m_wr['close'].iloc[-2])
+                closed_e9_5m = float(df_5m_wr['close'].iloc[:-1].ewm(span=9, adjust=false).mean().iloc[-1])
+                closed_e21_5m = float(df_5m_wr['close'].iloc[:-1].ewm(span=21, adjust=false).mean().iloc[-1])
+                bar_after_buy = (int(buy_timestamp or 0) <= 0) or (prev_5m_close_ts > int(buy_timestamp) + 120)
+
+                if bar_after_buy and peak_wr >= 3.50 and closed_5m_px < closed_e9_5m:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"5m 9-ema runner exit {pnl_wr_str}: completed 5m bar (${closed_5m_px:.2f}) closed below 5m 9-ema (${closed_e9_5m:.2f}) after +{peak_wr:.2f}% run.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m 9-ema runner bank', 'color': '#0ecb81', 'action_main': 'sell', 'action_sub': '(5m 9-ema bank)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f"banked {pnl_wr_str}"}
+
+                if bar_after_buy and closed_5m_px < (closed_e21_5m * 0.9985):
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"5m 21-ema structure break {pnl_wr_str}: completed 5m bar (${closed_5m_px:.2f}) closed below 5m 21-ema (${closed_e21_5m:.2f}).", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m 21-ema exit', 'color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'action_main': 'sell', 'action_sub': '(5m 21-ema break)', 'action_color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'health_text': f"21-ema exit {pnl_wr_str}"}
+
+                active_line_lbl = f"5m 9-ema ${e9_5m_now:.2f}" if peak_wr >= 3.50 else f"5m 21-ema ${e21_5m_now:.2f}"
+                active_line_px = e9_5m_now if peak_wr >= 3.50 else e21_5m_now
+                dist_line_pct = max(0.0, ((current_price - active_line_px) / active_line_px * 100.0)) if active_line_px > 0 else 0.5
+                wr_health = int(max(25, min(100, 50 + dist_line_pct * 25)))
+                return {'type': '5m wave rider', 'score': 88, 'tranches': 1, 'discount': f"{pnl_wr:.2f}%", 'reason': f"surfing 5m wave {pnl_wr_str}: peak +{peak_wr:.2f}% • trailing {active_line_lbl} backbone.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'surfing 5m wave', 'color': '#0ecb81', 'action_main': 'hold / wait', 'action_sub': '(surfing wave)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': wr_health, 'health_color': '#0ecb81', 'health_text': f"wave {pnl_wr_str}"}
+
+            # entry gates: 14:50 opening shield + eod block + macro regime + fresh 5m wave ignition
+            if overnight_sweep and now_uk_wr.hour == 20 and now_uk_wr.minute >= 50:
+                return {'type': 'eod sweep', 'score': 0, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': 'overnight sweep: blocking new entries before close.', 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'eod block active', 'color': '#ff9900', 'action_main': 'hold / wait', 'action_sub': '(eod blocked)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'eod blocked'}
+            if now_uk_wr.weekday() < 5 and now_uk_wr.hour == 14 and 30 <= now_uk_wr.minute < 50:
+                return {'type': 'opening shield', 'score': 25, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': 'opening shield (14:30–14:50 uk): letting opening bell settle before 5m wave entries.', 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'opening shield', 'color': '#ffd400', 'action_main': 'hold / wait', 'action_sub': '(opening shield)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'opening shield'}
+
+            reg_sc_wr = regime.get('score', 50) if isinstance(regime, dict) else 50
+            if is_inv_wr and reg_sc_wr > 45:
+                return {'type': '5m wave rider', 'score': 15, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"sqqq blocked: qqq 5m trend not bearish ({reg_sc_wr}/100 > 45).", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'inverse blocked', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(inverse blocked)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'inverse blocked'}
+            if (not is_inv_wr) and reg_sc_wr < 48:
+                return {'type': '5m wave rider', 'score': 15, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"{ticker} blocked: qqq 5m trend bearish ({reg_sc_wr}/100 < 48) — favouring sqqq wave.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'bear regime block', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(bear regime)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'bear regime'}
+
+            # compute 5m rsi, 30m high breakout, 45m wave surge, and freshness of 5m 9/21 cross (blocks 3-hour-late fomo tops!)
+            d_wr = c5_wr.diff()
+            rs_wr = (d_wr.where(d_wr > 0, 0).rolling(14, min_periods=2).mean()) / (-d_wr.where(d_wr < 0, 0).rolling(14, min_periods=2).mean()).replace(0, float('nan'))
+            rsi_5m_wr = float((100 - (100 / (1 + rs_wr))).fillna(55.0).iloc[-1])
+
+            prior_hi_30m = float(df_5m_wr['high'].iloc[-7:-1].max()) if len(df_5m_wr) >= 7 else float(df_5m_wr['high'].iloc[:-1].max())
+            low_45m_wr = float(df_5m_wr['low'].tail(9).min())
+            surge_45m_wr = ((current_price - low_45m_wr) / low_45m_wr * 100.0) if low_45m_wr > 0 else 0.0
+            ext_from_9_wr = ((current_price - e9_5m_now) / e9_5m_now * 100.0) if e9_5m_now > 0 else 0.0
+            ext_from_21_wr = ((current_price - e21_5m_now) / e21_5m_now * 100.0) if e21_5m_now > 0 else 0.0
+
+            # freshness check: either 5m 9-ema crossed above 21-ema within the last 6 bars (30m) or price pulled back within 0.85% of rising 5m 21-ema
+            recent_cross_30m = any(float(e9_5m_s.iloc[-k]) <= float(e21_5m_s.iloc[-k]) * 1.0005 for k in range(2, min(8, len(e9_5m_s))))
+            near_21_reload = (e9_5m_now > e21_5m_now) and (e21_5m_now > e21_5m_prev) and (0.0 <= ext_from_21_wr <= 0.85)
+            ema_launching_wr = (e9_5m_now >= e21_5m_now * 0.9990) and (e9_5m_now > e9_5m_prev) and (current_price > e9_5m_now)
+            bar5_green_wr = (current_price > float(df_5m_wr['open'].iloc[-1])) and (current_price > float(df_5m_wr['close'].iloc[-2]))
+            cleared_30m_wr = (prior_hi_30m > 0) and (current_price > prior_hi_30m)
+
+            vol_20_wr = float(df_5m_wr['volume'].tail(20).median()) if len(df_5m_wr) >= 20 else 1.0
+            secs_5m_wr = max(90, (now_uk_wr.minute % 5) * 60 + now_uk_wr.second)
+            proj_v_wr = max(float(df_5m_wr['volume'].iloc[-1]), min(float(df_5m_wr['volume'].iloc[-1]) * (300.0 / secs_5m_wr), float(df_5m_wr['volume'].iloc[-1]) * 2.0))
+            vol_rat_wr = (proj_v_wr / vol_20_wr) if vol_20_wr > 0 else 1.0
+
+            if ema_launching_wr and bar5_green_wr and (cleared_30m_wr or near_21_reload) and (recent_cross_30m or near_21_reload) and (surge_45m_wr >= 0.70) and (vol_rat_wr >= 0.95):
+                if ext_from_9_wr > 1.85:
+                    return {'type': '5m wave rider', 'score': 45, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"wave anti-chase: +{ext_from_9_wr:.2f}% above 5m 9-ema (max +1.85%) — awaiting 5m pause.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'wave overextended', 'color': '#ff9900', 'action_main': 'hold / wait', 'action_sub': '(wave > 1.85%)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'overextended'}
+                if rsi_5m_wr > 75:
+                    return {'type': '5m wave rider', 'score': 44, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"wave rsi ceiling: 5m rsi ({rsi_5m_wr:.1f}) > 75 — skipping late stage.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'rsi > 75', 'color': '#ff9900', 'action_main': 'hold / wait', 'action_sub': '(rsi > 75)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'rsi high'}
+                sc_wr = min(99, max(78, round(72 + min(22, surge_45m_wr * 10))))
+                return {'type': '5m wave rider', 'score': sc_wr, 'tranches': 1, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"5m wave ignition ({ticker} +{surge_45m_wr:.2f}% off 45m low): cleared 30m high (${prior_hi_30m:.2f}) on {vol_rat_wr:.1f}x vol -> riding 5m 21-ema.", 'is_smart': true, 'rec_buy': round(current_price * 0.99, 2), 'rec_sell': round(current_price * 1.05, 2), 'status': '5m wave launch', 'color': '#0ecb81', 'action_main': 'buy', 'action_sub': '(5m wave launch)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': '5m wave launch'}
+
+            return {'type': '5m wave rider', 'score': 20, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"scanning for fresh 5m 9>21 ema wave launch above 30m high (${prior_hi_30m:.2f}).", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'scanning waves', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(awaiting 5m wave)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'scanning...'}
+
+        if self._is_wave_rider(prof):
+            is_inv_wr = ticker in ['sqqq', '3sus.l']
+            t_type_wr = 'short' if is_inv_wr else 'long'
+            now_uk_wr = pd.timestamp.now(tz='europe/london')
+            df_5m_wr = df_5m if (df_5m is not none and not df_5m.empty and len(df_5m) >= 22) else (fetch_yf_data(ticker, "5d", "5m") if ticker else pd.dataframe())
+            if df_5m_wr is none or df_5m_wr.empty or len(df_5m_wr) < 22:
+                return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': '0.00%', 'reason': 'awaiting 5m candle history for wave rider.', 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'awaiting data', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(5m data)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'no data'}
+
+            c5_wr = df_5m_wr['close'].astype(float).copy()
+            if current_price > 0:
+                c5_wr.iloc[-1] = float(current_price)
+            e9_5m_s = c5_wr.ewm(span=9, adjust=false).mean()
+            e21_5m_s = c5_wr.ewm(span=21, adjust=false).mean()
+            e9_5m_now = float(e9_5m_s.iloc[-1])
+            e9_5m_prev = float(e9_5m_s.iloc[-2])
+            e21_5m_now = float(e21_5m_s.iloc[-1])
+            e21_5m_prev = float(e21_5m_s.iloc[-2])
+            pct_5d_wr = ((current_price - float(c5_wr.iloc[0])) / float(c5_wr.iloc[0]) * 100.0) if float(c5_wr.iloc[0]) > 0 else 0.0
+
+            # holding logic: ride 5m 21-ema structure through pullbacks; shift up to completed 5m 9-ema above +3.50% peak & 0.85% climax trail above +6.00%
+            if avg_buy_price > 0:
+                pnl_wr = ((current_price - avg_buy_price) / avg_buy_price) * 100.0
+                pnl_wr_str = f"({'+' if pnl_wr >= 0 else ''}{pnl_wr:.2f}%)"
+                eff_hi_wr = max(float(highest_price or 0.0), float(current_price or 0.0), float(avg_buy_price))
+                peak_wr = ((eff_hi_wr - avg_buy_price) / avg_buy_price) * 100.0
+                drop_wr = ((eff_hi_wr - current_price) / eff_hi_wr * 100.0) if eff_hi_wr > 0 else 0.0
+
+                if overnight_sweep and now_uk_wr.hour == 20 and now_uk_wr.minute >= 50:
+                    return {'type': 'eod sweep', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': 'overnight sweep: liquidating wave rider to 100% cash.', 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'overnight sweep', 'color': '#ff9900', 'action_main': 'sell', 'action_sub': '(overnight sweep)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'overnight sweep'}
+
+                # 1. hard initial disaster stop (-1.10%)
+                if pnl_wr <= -1.10:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"wave hard stop {pnl_wr_str}: cut failed breakout at -1.10% limit.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'wave stop (-1.1%)', 'color': '#ff5364', 'action_main': 'sell', 'action_sub': '(-1.10% stop)', 'action_color': '#ff5364', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff5364', 'health_text': f"stop {pnl_wr_str}"}
+
+                # 2. climax guard above +6.00% peak (0.85% live trail from high-water mark so parabolic tops never round-trip)
+                if peak_wr >= 6.00 and drop_wr >= 0.85:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"climax top harvest {pnl_wr_str}: banked parabolic wave on 0.85% drop from +{peak_wr:.2f}% peak.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'climax wave banked', 'color': '#0ecb81', 'action_main': 'sell', 'action_sub': '(climax bank)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f"banked {pnl_wr_str}"}
+
+                # 3. protected profit floors: +2.20% floor once peak >= +3.50%; +0.25% breakeven floor once peak >= +1.25%
+                if peak_wr >= 3.50 and pnl_wr <= 2.20:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"wave +2.20% floor {pnl_wr_str}: protected runner floor after +{peak_wr:.2f}% peak.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'wave floor banked', 'color': '#0ecb81', 'action_main': 'sell', 'action_sub': '(+2.2% floor)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 95, 'health_color': '#0ecb81', 'health_text': f"floor {pnl_wr_str}"}
+                if peak_wr >= 1.25 and pnl_wr <= 0.25:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"wave breakeven lock {pnl_wr_str}: protected +0.25% floor after +{peak_wr:.2f}% peak.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'wave be lock', 'color': '#0ecb81', 'action_main': 'sell', 'action_sub': '(+0.25% be)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 85, 'health_color': '#0ecb81', 'health_text': f"be lock {pnl_wr_str}"}
+
+                # 4. completed 5m structural trend breakdown exit (5m 9-ema once peak >= +3.50%; 5m 21-ema below +3.50%)
+                prev_5m_close_ts = int(df_5m_wr.index[-2].timestamp()) + 300
+                closed_5m_px = float(df_5m_wr['close'].iloc[-2])
+                closed_e9_5m = float(df_5m_wr['close'].iloc[:-1].ewm(span=9, adjust=false).mean().iloc[-1])
+                closed_e21_5m = float(df_5m_wr['close'].iloc[:-1].ewm(span=21, adjust=false).mean().iloc[-1])
+                bar_after_buy = (int(buy_timestamp or 0) <= 0) or (prev_5m_close_ts > int(buy_timestamp) + 120)
+
+                if bar_after_buy and peak_wr >= 3.50 and closed_5m_px < closed_e9_5m:
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"5m 9-ema runner exit {pnl_wr_str}: completed 5m bar (${closed_5m_px:.2f}) closed below 5m 9-ema (${closed_e9_5m:.2f}) after +{peak_wr:.2f}% run.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m 9-ema runner bank', 'color': '#0ecb81', 'action_main': 'sell', 'action_sub': '(5m 9-ema bank)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f"banked {pnl_wr_str}"}
+
+                if bar_after_buy and closed_5m_px < (closed_e21_5m * 0.9985):
+                    return {'type': '5m wave rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"5m 21-ema structure break {pnl_wr_str}: completed 5m bar (${closed_5m_px:.2f}) closed below 5m 21-ema (${closed_e21_5m:.2f}).", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m 21-ema exit', 'color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'action_main': 'sell', 'action_sub': '(5m 21-ema break)', 'action_color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'health_text': f"21-ema exit {pnl_wr_str}"}
+
+                active_line_lbl = f"5m 9-ema ${e9_5m_now:.2f}" if peak_wr >= 3.50 else f"5m 21-ema ${e21_5m_now:.2f}"
+                active_line_px = e9_5m_now if peak_wr >= 3.50 else e21_5m_now
+                dist_line_pct = max(0.0, ((current_price - active_line_px) / active_line_px * 100.0)) if active_line_px > 0 else 0.5
+                wr_health = int(max(25, min(100, 50 + dist_line_pct * 25)))
+                return {'type': '5m wave rider', 'score': 88, 'tranches': 1, 'discount': f"{pnl_wr:.2f}%", 'reason': f"surfing 5m wave {pnl_wr_str}: peak +{peak_wr:.2f}% • trailing {active_line_lbl} backbone.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'surfing 5m wave', 'color': '#0ecb81', 'action_main': 'hold / wait', 'action_sub': '(surfing wave)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': wr_health, 'health_color': '#0ecb81', 'health_text': f"wave {pnl_wr_str}"}
+
+            # entry gates: 14:50 opening shield + eod block + macro regime + fresh 5m wave ignition
+            if overnight_sweep and now_uk_wr.hour == 20 and now_uk_wr.minute >= 50:
+                return {'type': 'eod sweep', 'score': 0, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': 'overnight sweep: blocking new entries before close.', 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'eod block active', 'color': '#ff9900', 'action_main': 'hold / wait', 'action_sub': '(eod blocked)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'eod blocked'}
+            if now_uk_wr.weekday() < 5 and now_uk_wr.hour == 14 and 30 <= now_uk_wr.minute < 50:
+                return {'type': 'opening shield', 'score': 25, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': 'opening shield (14:30–14:50 uk): letting opening bell settle before 5m wave entries.', 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'opening shield', 'color': '#ffd400', 'action_main': 'hold / wait', 'action_sub': '(opening shield)', 'action_color': '#ffd400', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ffd400', 'health_text': 'opening shield'}
+
+            reg_sc_wr = regime.get('score', 50) if isinstance(regime, dict) else 50
+            if is_inv_wr and reg_sc_wr > 45:
+                return {'type': '5m wave rider', 'score': 15, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"sqqq blocked: qqq 5m trend not bearish ({reg_sc_wr}/100 > 45).", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'inverse blocked', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(inverse blocked)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'inverse blocked'}
+            if (not is_inv_wr) and reg_sc_wr < 48:
+                return {'type': '5m wave rider', 'score': 15, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"{ticker} blocked: qqq 5m trend bearish ({reg_sc_wr}/100 < 48) — favouring sqqq wave.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'bear regime block', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(bear regime)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'bear regime'}
+
+            # compute 5m rsi, 30m high breakout, 45m wave surge, and freshness of 5m 9/21 cross (blocks 3-hour-late fomo tops!)
+            d_wr = c5_wr.diff()
+            rs_wr = (d_wr.where(d_wr > 0, 0).rolling(14, min_periods=2).mean()) / (-d_wr.where(d_wr < 0, 0).rolling(14, min_periods=2).mean()).replace(0, float('nan'))
+            rsi_5m_wr = float((100 - (100 / (1 + rs_wr))).fillna(55.0).iloc[-1])
+
+            prior_hi_30m = float(df_5m_wr['high'].iloc[-7:-1].max()) if len(df_5m_wr) >= 7 else float(df_5m_wr['high'].iloc[:-1].max())
+            low_45m_wr = float(df_5m_wr['low'].tail(9).min())
+            surge_45m_wr = ((current_price - low_45m_wr) / low_45m_wr * 100.0) if low_45m_wr > 0 else 0.0
+            ext_from_9_wr = ((current_price - e9_5m_now) / e9_5m_now * 100.0) if e9_5m_now > 0 else 0.0
+            ext_from_21_wr = ((current_price - e21_5m_now) / e21_5m_now * 100.0) if e21_5m_now > 0 else 0.0
+
+            # freshness check: either 5m 9-ema crossed above 21-ema within the last 6 bars (30m) or price pulled back within 0.85% of rising 5m 21-ema
+            recent_cross_30m = any(float(e9_5m_s.iloc[-k]) <= float(e21_5m_s.iloc[-k]) * 1.0005 for k in range(2, min(8, len(e9_5m_s))))
+            near_21_reload = (e9_5m_now > e21_5m_now) and (e21_5m_now > e21_5m_prev) and (0.0 <= ext_from_21_wr <= 0.85)
+            ema_launching_wr = (e9_5m_now >= e21_5m_now * 0.9990) and (e9_5m_now > e9_5m_prev) and (current_price > e9_5m_now)
+            bar5_green_wr = (current_price > float(df_5m_wr['open'].iloc[-1])) and (current_price > float(df_5m_wr['close'].iloc[-2]))
+            cleared_30m_wr = (prior_hi_30m > 0) and (current_price > prior_hi_30m)
+
+            vol_20_wr = float(df_5m_wr['volume'].tail(20).median()) if len(df_5m_wr) >= 20 else 1.0
+            secs_5m_wr = max(90, (now_uk_wr.minute % 5) * 60 + now_uk_wr.second)
+            proj_v_wr = max(float(df_5m_wr['volume'].iloc[-1]), min(float(df_5m_wr['volume'].iloc[-1]) * (300.0 / secs_5m_wr), float(df_5m_wr['volume'].iloc[-1]) * 2.0))
+            vol_rat_wr = (proj_v_wr / vol_20_wr) if vol_20_wr > 0 else 1.0
+
+            if ema_launching_wr and bar5_green_wr and (cleared_30m_wr or near_21_reload) and (recent_cross_30m or near_21_reload) and (surge_45m_wr >= 0.70) and (vol_rat_wr >= 0.95):
+                if ext_from_9_wr > 1.85:
+                    return {'type': '5m wave rider', 'score': 45, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"wave anti-chase: +{ext_from_9_wr:.2f}% above 5m 9-ema (max +1.85%) — awaiting 5m pause.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'wave overextended', 'color': '#ff9900', 'action_main': 'hold / wait', 'action_sub': '(wave > 1.85%)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'overextended'}
+                if rsi_5m_wr > 75:
+                    return {'type': '5m wave rider', 'score': 44, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"wave rsi ceiling: 5m rsi ({rsi_5m_wr:.1f}) > 75 — skipping late stage.", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'rsi > 75', 'color': '#ff9900', 'action_main': 'hold / wait', 'action_sub': '(rsi > 75)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'rsi high'}
+                sc_wr = min(99, max(78, round(72 + min(22, surge_45m_wr * 10))))
+                return {'type': '5m wave rider', 'score': sc_wr, 'tranches': 1, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"5m wave ignition ({ticker} +{surge_45m_wr:.2f}% off 45m low): cleared 30m high (${prior_hi_30m:.2f}) on {vol_rat_wr:.1f}x vol -> riding 5m 21-ema.", 'is_smart': true, 'rec_buy': round(current_price * 0.99, 2), 'rec_sell': round(current_price * 1.05, 2), 'status': '5m wave launch', 'color': '#0ecb81', 'action_main': 'buy', 'action_sub': '(5m wave launch)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': '5m wave launch'}
+
+            return {'type': '5m wave rider', 'score': 20, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"scanning for fresh 5m 9>21 ema wave launch above 30m high (${prior_hi_30m:.2f}).", 'is_smart': true, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'scanning waves', 'color': '#8a8a9e', 'action_main': 'hold / wait', 'action_sub': '(awaiting 5m wave)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'scanning...'}
 
         if 'ema squeeze' in prof:
             is_inverse_sq = ticker in ['SQQQ', '3SUS.L']
@@ -2861,7 +3081,8 @@ def process_auto_profile(prof_name, client_email=None):
                 ud['daily_peak_pct'] = max(0.0, round(daily_pnl_pct, 2))
                 daily_floor_locked = 0.0
             if daily_floor_locked > 0 and daily_pnl_pct > 0 and daily_pnl_pct <= daily_floor_locked and not ud.get('ratchet_locked'):
-                force_daily_floor_sell = True
+                if not (engine._is_wave_rider(active_profile) and tot_own > 0):
+                    force_daily_floor_sell = True
 
         # LATE-DAY ENTRY CURFEW (NO NEW BUYS AFTER 20:00 BST / 3:00 PM EST)
         is_curfew_active = (now_uk.hour >= 20) and any(x in active_profile for x in ['test e', 'test s', 'test u', 'test w', 'test x'])
