@@ -7634,6 +7634,7 @@ def api_update_password():
 def get_strategy_stats():
     default_stats = {
         'Vector Hybrid': {'win_rate': '0.0% (0W/0L)', 'profit_factor': '0.00', 'daily_pace': '+0.00%', 'trades': 0},
+        'Vector Velocity': {'win_rate': '0.0% (0W/0L)', 'profit_factor': '0.00', 'daily_pace': '+0.00%', 'trades': 0},
         'Apex Precision': {'win_rate': '0.0% (0W/0L)', 'profit_factor': '0.00', 'daily_pace': '+0.00%', 'trades': 0},
         'Velocity Pulse': {'win_rate': '0.0% (0W/0L)', 'profit_factor': '0.00', 'daily_pace': '+0.00%', 'trades': 0},
         'Pulse 1M Reversal': {'win_rate': '0.0% (0W/0L)', 'profit_factor': '0.00', 'daily_pace': '+0.00%', 'trades': 0},
@@ -7676,9 +7677,10 @@ def get_strategy_stats():
         'EMA-9 Snap 1M': ['ema-9 snap', 'ema9 snap', 'ema 9 snap'],
         'EMA Cross 9/21': ['ema cross'],
         'EMA Squeeze 9/21': ['ema squeeze'],
-        'Vector Hybrid': ['vector'],
+        'Vector Velocity': ['vector velocity'],
+        'Vector Hybrid': ['vector hybrid'],
         'Apex Precision': ['apex'],
-        'Velocity Pulse': ['velocity', 'pulse']
+        'Velocity Pulse': ['velocity pulse']
     }
 
     for strat_name, aliases in strategy_aliases.items():
