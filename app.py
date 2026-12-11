@@ -2025,7 +2025,7 @@ class MarketScoringEngine:
 
                 if bar_after_buy and peak_wr >= 3.50 and closed_5m_px < closed_e9_5m:
                     return {'type': '5m Wave Rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"5M 9-EMA RUNNER EXIT {pnl_wr_str}: Completed 5m bar (${closed_5m_px:.2f}) closed below 5m 9-EMA (${closed_e9_5m:.2f}) after +{peak_wr:.2f}% run.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m 9-EMA Runner Bank', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(5m 9-EMA Bank)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f"Banked {pnl_wr_str}"}
-                if bar_after_buy and closed_5m_px < (closed_e21_5m * 0.9985):
+                if bar_after_buy and (closed_e9_5m >= closed_e21_5m * 0.9990) and closed_5m_px < (closed_e21_5m * 0.9985):
                     return {'type': '5m Wave Rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"5M 21-EMA STRUCTURE BREAK {pnl_wr_str}: Completed 5m bar (${closed_5m_px:.2f}) closed below 5m 21-EMA (${closed_e21_5m:.2f}).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m 21-EMA Exit', 'color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'action_main': 'SELL', 'action_sub': '(5m 21-EMA Break)', 'action_color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'health_text': f"21-EMA Exit {pnl_wr_str}"}
 
                 active_line_lbl = f"5m 9-EMA ${e9_5m_now:.2f}" if peak_wr >= 3.50 else f"5m 21-EMA ${e21_5m_now:.2f}"
@@ -2066,13 +2066,26 @@ class MarketScoringEngine:
             proj_v_wr = max(float(df_5m_wr['Volume'].iloc[-1]), min(float(df_5m_wr['Volume'].iloc[-1]) * (300.0 / secs_5m_wr), float(df_5m_wr['Volume'].iloc[-1]) * 2.0))
             vol_rat_wr = (proj_v_wr / vol_20_wr) if vol_20_wr > 0 else 1.0
 
-            if ema_launching_wr and bar5_green_wr and (cleared_30m_wr or near_21_reload) and (recent_cross_30m or near_21_reload) and (surge_45m_wr >= 0.70) and (vol_rat_wr >= 0.95):
+            two_5m_green_wr = bar5_green_wr and (float(df_5m_wr['Close'].iloc[-2]) > float(df_5m_wr['Open'].iloc[-2]))
+            df_1m_wr = fetch_yf_data(ticker, "1d", "1m") if ticker else pd.DataFrame()
+            fast_1m_up_wr = True
+            if df_1m_wr is not None and not df_1m_wr.empty and len(df_1m_wr) >= 10:
+                c1_wr = df_1m_wr['Close'].astype(float)
+                e9_1_wr = float(c1_wr.ewm(span=9, adjust=False).mean().iloc[-1])
+                e21_1_wr = float(c1_wr.ewm(span=21, adjust=False).mean().iloc[-1])
+                fast_1m_up_wr = (current_price > e9_1_wr) and (e9_1_wr > e21_1_wr)
+
+            rev_ignition_wr = (e9_5m_now > e9_5m_prev) and (current_price > e9_5m_now) and two_5m_green_wr and fast_1m_up_wr and (0.75 <= surge_45m_wr <= 2.60) and (vol_rat_wr >= 0.90)
+            trend_launch_wr = ema_launching_wr and bar5_green_wr and (cleared_30m_wr or near_21_reload) and (recent_cross_30m or near_21_reload) and (surge_45m_wr >= 0.70) and (vol_rat_wr >= 0.95)
+
+            if trend_launch_wr or rev_ignition_wr:
                 if ext_from_9_wr > 1.85:
                     return {'type': '5m Wave Rider', 'score': 45, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"Wave Anti-Chase: +{ext_from_9_wr:.2f}% above 5m 9-EMA (max +1.85%) — awaiting 5m pause.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Wave Overextended', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(Wave > 1.85%)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Overextended'}
                 if rsi_5m_wr > 75:
                     return {'type': '5m Wave Rider', 'score': 44, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"Wave RSI Ceiling: 5m RSI ({rsi_5m_wr:.1f}) > 75 — skipping late stage.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI > 75', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 75)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'RSI High'}
                 sc_wr = min(99, max(78, round(72 + min(22, surge_45m_wr * 10))))
-                return {'type': '5m Wave Rider', 'score': sc_wr, 'tranches': 1, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"5M WAVE IGNITION ({ticker} +{surge_45m_wr:.2f}% off 45m low): Cleared 30m high (${prior_hi_30m:.2f}) on {vol_rat_wr:.1f}x vol -> Riding 5m 21-EMA.", 'is_smart': True, 'rec_buy': round(current_price * 0.99, 2), 'rec_sell': round(current_price * 1.05, 2), 'status': '5m Wave Launch', 'color': '#0ecb81', 'action_main': 'BUY', 'action_sub': '(5m Wave Launch)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': '5m Wave Launch'}
+                launch_lbl = '5M REVERSAL WAVE' if (rev_ignition_wr and not trend_launch_wr) else '5M WAVE IGNITION'
+                return {'type': '5m Wave Rider', 'score': sc_wr, 'tranches': 1, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"{launch_lbl} ({ticker} +{surge_45m_wr:.2f}% off 45m low): Riding 5m 21-EMA structural wave.", 'is_smart': True, 'rec_buy': round(current_price * 0.99, 2), 'rec_sell': round(current_price * 1.05, 2), 'status': '5m Wave Launch', 'color': '#0ecb81', 'action_main': 'BUY', 'action_sub': '(5m Wave Launch)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': '5m Wave Launch'}
 
             return {'type': '5m Wave Rider', 'score': 20, 'tranches': 0, 'discount': f"{pct_5d_wr:.2f}%", 'reason': f"Scanning for fresh 5m 9>21 EMA wave launch above 30m high (${prior_hi_30m:.2f}).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Scanning Waves', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Awaiting 5m Wave)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Scanning...'}
         if 'ema squeeze' in prof:
@@ -3205,18 +3218,7 @@ def process_auto_profile(prof_name, client_email=None):
                 for b in hist[1:5]
             )
         )
-        cd_duration = (300 if _last_is_loss else 60) if (is_ema_cross_prof or is_pulse_1m_prof) else 900
-        if is_micro_shelf_prof:
-            _ms_sells = [h for h in hist if h.get('action') == 'SELL' and h.get('date_str') == today_str and h.get('ticker') not in ['CALIBRATION', 'CAPITAL_INJECTION', 'ALPACASYNC']]
-            if len(_ms_sells) >= 2:
-                _ms_losses = 0
-                for _s_item in _ms_sells[:2]:
-                    _s_idx = hist.index(_s_item)
-                    _m_buy = next((b for b in hist[_s_idx+1:] if b.get('ticker') == _s_item.get('ticker') and b.get('action') == 'BUY'), None)
-                    if _m_buy and float(_s_item.get('price') or 0) < float(_m_buy.get('price') or 0):
-                        _ms_losses += 1
-                if _ms_losses >= 2:
-                    cd_duration = 900
+        cd_duration = (300 if _last_is_loss else 60) if (is_ema_cross_prof or is_pulse_1m_prof) else (300 if is_micro_shelf_prof else 900)
         real_hist_for_cd = [h for h in hist if h.get('ticker') not in ['CALIBRATION', 'CAPITAL_INJECTION', 'ALPACASYNC']]
         if real_hist_for_cd and real_hist_for_cd[0].get('action') == 'SELL':
             if (time.time() - real_hist_for_cd[0].get('timestamp', 0)) < cd_duration:
@@ -5912,7 +5914,7 @@ def get_data():
                 for b in real_hist_guard[1:5]
             )
         )
-        cd_total_guard = (300 if _ui_last_loss else 60) if ('ema cross' in active_profile or 'ema squeeze' in active_profile or engine._is_1m_family(active_profile)) else 900
+        cd_total_guard = (300 if _ui_last_loss else 60) if ('ema cross' in active_profile or 'ema squeeze' in active_profile or engine._is_1m_family(active_profile)) else (300 if engine._is_wave_rider(active_profile) else 900)
         cd_15m_rem = 0
         if real_hist_guard and real_hist_guard[0].get('action') == 'SELL':
             last_sell_ts = int(real_hist_guard[0].get('timestamp') or 0)
