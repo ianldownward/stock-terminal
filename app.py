@@ -2025,7 +2025,7 @@ class MarketScoringEngine:
 
                 if bar_after_buy and peak_wr >= 3.50 and closed_5m_px < closed_e9_5m:
                     return {'type': '5m Wave Rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"5M 9-EMA RUNNER EXIT {pnl_wr_str}: Completed 5m bar (${closed_5m_px:.2f}) closed below 5m 9-EMA (${closed_e9_5m:.2f}) after +{peak_wr:.2f}% run.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m 9-EMA Runner Bank', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(5m 9-EMA Bank)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f"Banked {pnl_wr_str}"}
-                if bar_after_buy and (closed_e9_5m >= closed_e21_5m * 0.9990) and closed_5m_px < (closed_e21_5m * 0.9985):
+                if bar_after_buy and (closed_e9_5m >= closed_e21_5m * 0.9990) and closed_5m_px < (closed_e21_5m * 0.9965):
                     return {'type': '5m Wave Rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"5M 21-EMA STRUCTURE BREAK {pnl_wr_str}: Completed 5m bar (${closed_5m_px:.2f}) closed below 5m 21-EMA (${closed_e21_5m:.2f}).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': '5m 21-EMA Exit', 'color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'action_main': 'SELL', 'action_sub': '(5m 21-EMA Break)', 'action_color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 0, 'health_color': '#0ecb81' if pnl_wr > 0 else '#ff5364', 'health_text': f"21-EMA Exit {pnl_wr_str}"}
 
                 active_line_lbl = f"5m 9-EMA ${e9_5m_now:.2f}" if peak_wr >= 3.50 else f"5m 21-EMA ${e21_5m_now:.2f}"
@@ -2106,6 +2106,8 @@ class MarketScoringEngine:
             surge_45m_sq = ((current_price - low_45m_sq) / low_45m_sq * 100.0) if low_45m_sq > 0 else 0.0
             if avg_buy_price == 0 and is_inverse_sq and (reg_sc_sq > 42 or surge_45m_sq < 0.65):
                 return {'type': 'EMA Squeeze 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"SQQQ Chop Guard: Requires QQQ Bear Regime <=42 (now {reg_sc_sq}) & >=+0.65% 45m wave launch (now +{surge_45m_sq:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
+            if avg_buy_price == 0 and (not is_inverse_sq) and reg_sc_sq < 48:
+                return {'type': 'EMA Squeeze 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"{ticker} Blocked: QQQ Bear Regime ({reg_sc_sq}/100 < 48) — blocking counter-trend long.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Bear Regime Block', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Bear Regime)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Bear Regime'}
 
             closes_sq = df_sq_1m['Close'].astype(float).copy()
             if current_price > 0:
@@ -2222,6 +2224,8 @@ class MarketScoringEngine:
             surge_45m_ec = ((current_price - low_45m_ec) / low_45m_ec * 100.0) if low_45m_ec > 0 else 0.0
             if avg_buy_price == 0 and is_inverse_ec and (reg_sc_ec > 42 or surge_45m_ec < 0.65):
                 return {'type': 'EMA Cross 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"SQQQ Chop Guard: Requires QQQ Bear Regime <=42 (now {reg_sc_ec}) & >=+0.65% 45m wave launch (now +{surge_45m_ec:.2f}%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Inverse Blocked', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Inverse Chop Guard)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Inverse Blocked'}
+            if avg_buy_price == 0 and (not is_inverse_ec) and reg_sc_ec < 48:
+                return {'type': 'EMA Cross 9/21', 'score': 15, 'tranches': 0, 'discount': f"{pct_chg_ec:.2f}%", 'reason': f"{ticker} Blocked: QQQ Bear Regime ({reg_sc_ec}/100 < 48) — blocking counter-trend long.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Bear Regime Block', 'color': '#8a8a9e', 'action_main': 'HOLD / WAIT', 'action_sub': '(Bear Regime)', 'action_color': '#8a8a9e', 'regime': regime, 'trade_type': trade_type_ec, 'health_pct': 0, 'health_color': '#8a8a9e', 'health_text': 'Bear Regime'}
 
             closes_ec = df_ec_1m['Close'].astype(float).copy()
             if current_price > 0:
