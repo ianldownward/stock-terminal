@@ -1957,11 +1957,12 @@ class MarketScoringEngine:
         e9_1m_s = closed_src['Close'].ewm(span=9, adjust=False).mean()
         e21_1m_s = closed_src['Close'].ewm(span=21, adjust=False).mean()
         e9_1m_val = float(e9_1m_s.iloc[-1]) if len(e9_1m_s) >= 1 else current_price
+        e9_1m_prev_val = float(e9_1m_s.iloc[-2]) if len(e9_1m_s) >= 2 else e9_1m_val
         e21_1m_val = float(e21_1m_s.iloc[-1]) if len(e21_1m_s) >= 1 else current_price
         ext_p1m_pct = ((current_price - e9_1m_val) / e9_1m_val * 100.0) if e9_1m_val > 0 else 0.0
         max_p1m_ext = 0.48 if trend_5m_up_p1m else 0.35
-        uptrend_pullback_ok = (e9_1m_val > e21_1m_val) and (current_price > e21_1m_val) and (b_g1_c > e9_1m_val * 0.9985) and (ext_p1m_pct <= max_p1m_ext)
-        meaningful_green_snap = (g1_body >= r2_body * 0.80)
+        uptrend_pullback_ok = (e9_1m_val > e21_1m_val) and (e9_1m_val > e9_1m_prev_val) and (current_price > b_g1_c) and (current_price > e21_1m_val) and (b_g1_c > e9_1m_val * 0.9985) and (ext_p1m_pct <= max_p1m_ext)
+        meaningful_green_snap = (g1_body >= r2_body * 0.85)
 
         if red1_ok and red2_ok and grn1_ok and meaningful_green_snap and uptrend_pullback_ok:
             bounce_pct = ((b_g1_c - b_g1_o) / b_g1_o * 100.0) if b_g1_o > 0 else 0.0
@@ -2014,8 +2015,8 @@ class MarketScoringEngine:
                     return {'type': '5m Wave Rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"CLIMAX TOP HARVEST {pnl_wr_str}: Banked parabolic wave on 0.85% drop from +{peak_wr:.2f}% peak.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Climax Wave Banked', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(Climax Bank)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 100, 'health_color': '#0ecb81', 'health_text': f"Banked {pnl_wr_str}"}
                 if peak_wr >= 3.50 and pnl_wr <= 2.20:
                     return {'type': '5m Wave Rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"WAVE +2.20% FLOOR {pnl_wr_str}: Protected runner floor after +{peak_wr:.2f}% peak.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Wave Floor Banked', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(+2.2% Floor)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 95, 'health_color': '#0ecb81', 'health_text': f"Floor {pnl_wr_str}"}
-                if peak_wr >= 1.25 and pnl_wr <= 0.25:
-                    return {'type': '5m Wave Rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"WAVE BREAKEVEN LOCK {pnl_wr_str}: Protected +0.25% floor after +{peak_wr:.2f}% peak.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Wave BE Lock', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(+0.25% BE)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 85, 'health_color': '#0ecb81', 'health_text': f"BE Lock {pnl_wr_str}"}
+                if peak_wr >= 0.85 and pnl_wr <= 0.20:
+                    return {'type': '5m Wave Rider', 'score': 0, 'tranches': 0, 'discount': f"{pnl_wr:.2f}%", 'reason': f"WAVE BREAKEVEN LOCK {pnl_wr_str}: Protected +0.20% floor after +{peak_wr:.2f}% peak.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Wave BE Lock', 'color': '#0ecb81', 'action_main': 'SELL', 'action_sub': '(+0.20% BE)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': t_type_wr, 'health_pct': 85, 'health_color': '#0ecb81', 'health_text': f"BE Lock {pnl_wr_str}"}
 
                 prev_5m_close_ts = int(df_5m_wr.index[-2].timestamp()) + 300
                 closed_5m_px = float(df_5m_wr['Close'].iloc[-2])
@@ -2075,8 +2076,8 @@ class MarketScoringEngine:
                 e21_1_wr = float(c1_wr.ewm(span=21, adjust=False).mean().iloc[-1])
                 fast_1m_up_wr = (current_price > e9_1_wr) and (e9_1_wr > e21_1_wr)
 
-            rev_ignition_wr = (e9_5m_now > e9_5m_prev) and (current_price > e9_5m_now) and two_5m_green_wr and fast_1m_up_wr and (0.75 <= surge_45m_wr <= 2.60) and (vol_rat_wr >= 0.90)
-            trend_launch_wr = ema_launching_wr and bar5_green_wr and (cleared_30m_wr or near_21_reload) and (recent_cross_30m or near_21_reload) and (surge_45m_wr >= 0.70) and (vol_rat_wr >= 0.95)
+            rev_ignition_wr = (e9_5m_now > e9_5m_prev) and (current_price > e9_5m_now) and two_5m_green_wr and fast_1m_up_wr and (0.75 <= surge_45m_wr <= 2.20) and (vol_rat_wr >= 0.70)
+            trend_launch_wr = ema_launching_wr and bar5_green_wr and (cleared_30m_wr or near_21_reload) and (recent_cross_30m or near_21_reload) and (surge_45m_wr >= 0.70) and (vol_rat_wr >= 0.75)
 
             if trend_launch_wr or rev_ignition_wr:
                 if ext_from_9_wr > 1.85:
@@ -2196,7 +2197,15 @@ class MarketScoringEngine:
                 and live_bar_green_sq
                 and (current_price > live_e9_sq)
             )
-            if fresh_cross_sq:
+            pullback_cont_sq = (
+                (live_e9_sq > live_e21_sq)
+                and (live_e9_sq > e9_prev1_sq)
+                and (current_price > live_e9_sq)
+                and (float(df_sq_1m['Low'].iloc[-1]) <= live_e9_sq * 1.0010)
+                and live_bar_green_sq
+                and (0.05 <= ext_above_21_sq <= 0.35)
+            )
+            if fresh_cross_sq or pullback_cont_sq:
                 buy_sc_sq = min(98, max(80, round(82 + spread_pct_sq * 30)))
                 return {'type': 'EMA Squeeze 9/21', 'score': buy_sc_sq, 'tranches': 1, 'discount': f"{pct_chg_sq:.2f}%", 'reason': f"LIVE 9>21 SQUEEZE CROSS: 9-EMA (${live_e9_sq:.2f}) crossed above 21-EMA (${live_e21_sq:.2f}) on green 1m candle.", 'is_smart': True, 'rec_buy': round(current_price * 0.995, 2), 'rec_sell': round(current_price * 1.02, 2), 'status': 'Live 9>21 Cross', 'color': '#0ecb81', 'action_main': 'BUY', 'action_sub': '(Live 9>21 Cross)', 'action_color': '#0ecb81', 'regime': regime, 'trade_type': trade_type_sq, 'health_pct': 0, 'health_color': '#0ecb81', 'health_text': 'Live 9>21 Cross'}
 
@@ -2675,15 +2684,19 @@ class MarketScoringEngine:
                 if rsi > 76:
                     return {'type': 'Intraday Momentum', 'score': 44, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Apex RSI Gate: RSI ({rsi:.1f}) above 76 breakout ceiling.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI Overbought', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 76)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Scanning...'}
             elif 'vector velocity' in prof:
-                # Vector Velocity: Velocity Pulse 72%-WR Entry Gate (0.55% max ext, +0.35% 1m anti-chase, RSI<=74) + Vector Uncapped Runner Exit
+                # Vector Velocity: Velocity Pulse 72%-WR Entry Gate + Late-Wave Top Block (<=1.85% 45m surge, <=1.25% post-18:30)
                 max_extension = (0.40 if late_chop_window else 0.55) if is_3x_etf else 0.30
+                if is_3x_etf and (surge_45m_5m > 1.85 or ((now_uk.hour > 18 or (now_uk.hour == 18 and now_uk.minute >= 30)) and surge_45m_5m > 1.25)):
+                    return {'type': 'Intraday Momentum', 'score': 38, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Vector Velocity Late-Wave Block: 45m surge +{surge_45m_5m:.2f}% already extended — skipping late top.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Late Wave Block', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(Late Wave Block)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Late Wave Block'}
                 if is_3x_etf and ext_1m_pct > 0.35:
                     return {'type': 'Intraday Momentum', 'score': 45, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Vector Velocity 1m Anti-Chase: Price is +{ext_1m_pct:.2f}% above 1m 9-EMA (max +0.35%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overextended', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Anti-Chase)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': f"Overextended (+{ext_1m_pct:.2f}%)"}
                 if rsi > 74:
                     return {'type': 'Intraday Momentum', 'score': 44, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Vector Velocity RSI Gate: RSI ({rsi:.1f}) above 74 ceiling.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'RSI Overbought', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(RSI > 74)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Scanning...'}
             elif any(x in prof for x in ['velocity', 'pulse']):
-                # Velocity Pulse: Crisp RSI 50-74 Early Breakout Scalper (+0.95% quick take-profit, strict anti-chase)
+                # Velocity Pulse: Crisp RSI 50-74 Early Breakout Scalper + Late-Wave Top Block
                 max_extension = (0.40 if late_chop_window else 0.55) if is_3x_etf else 0.30
+                if is_3x_etf and (surge_45m_5m > 1.85 or ((now_uk.hour > 18 or (now_uk.hour == 18 and now_uk.minute >= 30)) and surge_45m_5m > 1.25)):
+                    return {'type': 'Intraday Momentum', 'score': 38, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Pulse Late-Wave Block: 45m surge +{surge_45m_5m:.2f}% already extended — skipping late top.", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Late Wave Block', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(Late Wave Block)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': 'Late Wave Block'}
                 if is_3x_etf and ext_1m_pct > 0.35:
                     return {'type': 'Intraday Momentum', 'score': 45, 'tranches': 0, 'discount': f"{pct_change_5d:.2f}%", 'reason': f"Pulse 1m Anti-Chase: Price is +{ext_1m_pct:.2f}% above 1m 9-EMA (max +0.35%).", 'is_smart': True, 'rec_buy': current_price, 'rec_sell': current_price, 'status': 'Overextended', 'color': '#ff9900', 'action_main': 'HOLD / WAIT', 'action_sub': '(1m Anti-Chase)', 'action_color': '#ff9900', 'regime': regime, 'trade_type': trade_type, 'health_pct': 0, 'health_color': '#ff9900', 'health_text': f"Overextended (+{ext_1m_pct:.2f}%)"}
                 if rsi > 74:
