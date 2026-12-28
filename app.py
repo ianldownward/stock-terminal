@@ -3563,9 +3563,10 @@ def sync_profile_with_alpaca_non_destructive(ud, acc, live_pos, closed_orders, t
 
         if loc_sh > 0 and alp_sh == 0:
             sell_o = next((o for o in (closed_orders or []) if o.get('status') == 'filled' and (o.get('symbol') or '').upper() == tk and (o.get('side') or '').lower() == 'sell'), None)
-            if sell_o and float(sell_o.get('filled_avg_price') or 0) > 0:
-                close_p = round(float(sell_o['filled_avg_price']), 2)
-            else:
+            if not sell_o or float(sell_o.get('filled_avg_price') or 0) <= 0:
+                continue
+            close_p = round(float(sell_o['filled_avg_price']), 2)
+            if False:
                 df_p = fetch_yf_data(tk, "1d", "1m")
                 close_p = round(float(df_p['Close'].iloc[-1]), 2) if not df_p.empty else 1.0
             cps = close_p / 100.0 if tk.endswith('.L') and close_p > 100 else close_p
