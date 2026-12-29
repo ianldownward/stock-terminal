@@ -3564,6 +3564,9 @@ def sync_profile_with_alpaca_non_destructive(ud, acc, live_pos, closed_orders, t
         if loc_sh > 0 and alp_sh == 0:
             sell_o = next((o for o in (closed_orders or []) if o.get('status') == 'filled' and (o.get('symbol') or '').upper() == tk and (o.get('side') or '').lower() == 'sell'), None)
             if not sell_o or float(sell_o.get('filled_avg_price') or 0) <= 0:
+                continue  # Never fabricate a SELL from an empty/glitched Alpaca positions response
+            close_p = round(float(sell_o['filled_avg_price']), 2)
+            if not sell_o or float(sell_o.get('filled_avg_price') or 0) <= 0:
                 continue
             close_p = round(float(sell_o['filled_avg_price']), 2)
             if False:
